@@ -99,6 +99,8 @@ services:
 
   # ---------- BACKEND MICROSERVICES ----------
   gateway:
+    # Port de debug 127.0.0.1 du dev retiré en prod (I16) : seul caddy publie.
+    ports: !reset []
     environment:
       # ISSUER PUBLIC pour validation du claim 'iss' des tokens (doit matcher exactement)
       KEYCLOAK_ISSUER: https://auth.${DOMAIN}/realms/educi
@@ -106,14 +108,31 @@ services:
       KEYCLOAK_JWKS: http://keycloak:8080/realms/educi/protocol/openid-connect/certs
 
   auth-service:
+    # Port de debug 127.0.0.1 du dev retiré en prod (I16) : seul caddy publie.
+    ports: !reset []
     environment:
       KEYCLOAK_ISSUER: https://auth.${DOMAIN}/realms/educi
       KEYCLOAK_JWKS: http://keycloak:8080/realms/educi/protocol/openid-connect/certs
 
   chat-service:
+    # Port de debug 127.0.0.1 du dev retiré en prod (I16) : seul caddy publie.
+    ports: !reset []
     environment:
       KEYCLOAK_ISSUER: https://auth.${DOMAIN}/realms/educi
       KEYCLOAK_JWKS: http://keycloak:8080/realms/educi/protocol/openid-connect/certs
+
+  ml-service:
+    # Port de debug 127.0.0.1 du dev retiré en prod (I16) : seul caddy publie.
+    ports: !reset []
+
+  # ---------- DATA LAYER ----------
+  # Ports 127.0.0.1 du dev retirés en prod (I16) : accès uniquement via le
+  # réseau docker. Pour un accès ponctuel : docker exec / docker compose exec.
+  postgres:
+    ports: !reset []
+
+  qdrant:
+    ports: !reset []
 
   # ---------- FRONTEND ----------
   frontend:
