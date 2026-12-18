@@ -57,9 +57,10 @@ const graphSchema = z
 
 const coordinate = z.number().finite().min(0).max(100);
 const colorName = z.enum(["orange", "blue", "green", "red", "purple", "gray"]);
+const circuitSymbol = z.enum(["cell", "resistor", "lamp", "switch", "ammeter", "voltmeter"]);
 const optionalElementLabel = z.string().trim().max(60).optional();
 
-const diagramElementSchema = z.discriminatedUnion("kind", [
+const diagramElementSchema = z.union([
   z
     .object({
       kind: z.literal("line"),
@@ -102,6 +103,20 @@ const diagramElementSchema = z.discriminatedUnion("kind", [
       color: colorName.optional(),
     })
     .strict(),
+  z
+    .object({
+      kind: z.literal("component"),
+      symbol: circuitSymbol,
+      x1: coordinate,
+      y1: coordinate,
+      x2: coordinate,
+      y2: coordinate,
+      label: optionalElementLabel,
+      closed: z.boolean().optional(),
+    })
+    .strict()
+    .refine((component) => Math.hypot(component.x2 - component.x1, component.y2 - component.y1) >= 18)
+    .refine((component) => component.symbol === "switch" || component.closed === undefined),
 ]);
 
 const diagramSchema = z
@@ -116,6 +131,42 @@ export type DiagramSpec = z.infer<typeof diagramSchema>;
 export type EduVisual =
   | { kind: "graph"; spec: GraphSpec }
   | { kind: "diagram"; spec: DiagramSpec };
+
+const circuitSymbols = new Set(circuitSymbol.options);
+
+function normalizeCircuitElements(value: unknown): unknown {
+  if (!value || typeof value !== "object" || !Array.isArray((value as { elements?: unknown }).elements)) {
+    return value;
+  }
+
+  const diagram = value as { elements: unknown[] };
+  return {
+    ...diagram,
+    elements: diagram.elements.map((element) => {
+      if (!element || typeof element !== "object") return element;
+      const item = element as Record<string, unknown>;
+      if (typeof item.kind !== "string" || !circuitSymbols.has(item.kind as z.infer<typeof circuitSymbol>)) {
+        return element;
+      }
+
+      const label = typeof item.label === "string" ? item.label : "";
+      const inferredClosed = /ferm[ée]|closed/i.test(label)
+        ? true
+        : /ouvert|open/i.test(label)
+          ? false
+          : undefined;
+
+      return {
+        ...item,
+        kind: "component",
+        symbol: item.kind,
+        ...(item.kind === "switch" && item.closed === undefined && inferredClosed !== undefined
+          ? { closed: inferredClosed }
+          : {}),
+      };
+    }),
+  };
+}
 
 /** Parse only the small, supported data formats. Raw HTML/SVG never reaches the DOM. */
 export function parseEduVisual(language: string, source: string): EduVisual | null {
@@ -132,7 +183,7 @@ export function parseEduVisual(language: string, source: string): EduVisual | nu
   }
 
   if (language === "educi-diagram") {
-    const parsed = diagramSchema.safeParse(value);
+    const parsed = diagramSchema.safeParse(normalizeCircuitElements(value));
     return parsed.success ? { kind: "diagram", spec: parsed.data } : null;
   }
 

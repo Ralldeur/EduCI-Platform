@@ -17,5 +17,6 @@ test("demande des graphiques et schémas structurés directement dans le chat", 
   assert.match(prompt, /educi-graph/);
   assert.match(prompt, /educi-diagram/);
   assert.match(prompt, /"kind":"arrow"/);
+  assert.match(prompt, /ammeter.*voltmeter/);
   assert.match(prompt, /ne lui montre pas directement le graphique-réponse/);
 });

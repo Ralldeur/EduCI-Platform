@@ -140,6 +140,82 @@ function DiagramFigure({ spec }: { spec: DiagramSpec }) {
           ))}
         </defs>
         {spec.elements.map((element, index) => {
+          if (element.kind === "component") {
+            const x1 = element.x1;
+            const y1 = y(element.y1);
+            const x2 = element.x2;
+            const y2 = y(element.y2);
+            const length = Math.hypot(x2 - x1, y2 - y1);
+            const angle = (Math.atan2(y2 - y1, x2 - x1) * 180) / Math.PI;
+            const center = length / 2;
+            const left = center - 6;
+            const right = center + 6;
+            const wire = (start: number, end: number) => (
+              <line key={`${start}-${end}`} x1={start} y1="0" x2={end} y2="0" stroke={defaultStroke} strokeWidth="1.1" />
+            );
+
+            return (
+              <g key={index}>
+                <g transform={`translate(${x1} ${y1}) rotate(${angle})`} fill="none" stroke={defaultStroke} strokeWidth="1.1" strokeLinecap="round" strokeLinejoin="round">
+                  {element.symbol === "resistor" && (
+                    <>
+                      {wire(0, left)}
+                      <path d={`M ${left} 0 L ${left + 2} -3 L ${left + 4} 3 L ${left + 6} -3 L ${left + 8} 3 L ${left + 10} -3 L ${right} 0`} />
+                      {wire(right, length)}
+                    </>
+                  )}
+                  {element.symbol === "lamp" && (
+                    <>
+                      {wire(0, center - 5)}
+                      {wire(center + 5, length)}
+                      <circle cx={center} cy="0" r="5" />
+                      <line x1={center - 3} y1="-3" x2={center + 3} y2="3" />
+                      <line x1={center - 3} y1="3" x2={center + 3} y2="-3" />
+                    </>
+                  )}
+                  {element.symbol === "cell" && (
+                    <>
+                      {wire(0, center - 2)}
+                      {wire(center + 2, length)}
+                      <line x1={center - 2} y1="-5" x2={center - 2} y2="5" strokeWidth="1.5" />
+                      <line x1={center + 2} y1="-3" x2={center + 2} y2="3" />
+                    </>
+                  )}
+                  {element.symbol === "switch" && (
+                    <>
+                      {wire(0, center - 5)}
+                      {wire(center + 5, length)}
+                      <circle cx={center - 5} cy="0" r="1" fill={defaultStroke} />
+                      <circle cx={center + 5} cy="0" r="1" fill={defaultStroke} />
+                      <line
+                        x1={center - 5}
+                        y1="0"
+                        x2={element.closed ? center + 5 : center + 3}
+                        y2={element.closed ? 0 : -4}
+                        strokeWidth="1.5"
+                      />
+                    </>
+                  )}
+                  {(element.symbol === "ammeter" || element.symbol === "voltmeter") && (
+                    <>
+                      {wire(0, center - 5)}
+                      {wire(center + 5, length)}
+                      <circle cx={center} cy="0" r="5" />
+                      <text x={center} y="1.8" textAnchor="middle" fill="currentColor" stroke="none" className="fill-[var(--color-foreground)] text-[5px]">
+                        {element.symbol === "ammeter" ? "A" : "V"}
+                      </text>
+                    </>
+                  )}
+                </g>
+                {element.label && (
+                  <text x={(x1 + x2) / 2} y={(y1 + y2) / 2 - 7} textAnchor="middle" className="fill-[var(--color-foreground)] text-[4px]">
+                    {element.label}
+                  </text>
+                )}
+              </g>
+            );
+          }
+
           const stroke = element.color ? NAMED_COLORS[element.color] : defaultStroke;
           if (element.kind === "line" || element.kind === "arrow") {
             const x1 = element.x1;
