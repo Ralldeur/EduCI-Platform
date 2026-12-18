@@ -140,6 +140,15 @@ docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d
 - [ ] Test Keycloak : `curl -k https://auth.educi-platform.com/realms/educi` → JSON issuer (200)
 - [ ] Issuer : le JSON ci-dessus contient `"issuer":"https://auth.educi-platform.com/realms/educi"` (sans `:8080`, en `https`) —
       sinon le gateway rejettera tous les tokens (voir `KC_HOSTNAME_URL` dans docker-compose.prod.yml)
+- [ ] Token réel (`iss` + `aud`) : se connecter dans le navigateur, envoyer un message de chat, puis
+      `docker logs educi-gateway 2>&1 | grep -E "JWT (invalide|refusé)"` doit être **vide**. Sinon :
+      - `unexpected "iss" claim value` → `iss` du token ≠ `KEYCLOAK_ISSUER` du gateway (revoir `KC_HOSTNAME_URL`)
+      - `unexpected "aud" claim value` → mapper `educi-backend-audience` absent du client `educi-frontend`
+        (realm importé avant ce mapper : lancer
+        `docker compose -f docker-compose.yml -f docker-compose.prod.yml --profile manual run --rm keycloak-sync-realm`)
+      - `azp=...` → le token ne vient pas du client `educi-frontend`
+- [ ] Realm : `docker compose -f docker-compose.yml -f docker-compose.prod.yml --profile manual run --rm keycloak-sync-realm`
+      affiche `I17 ✅`, `I9 ✅` (`pkce=S256, directAccessGrants=false`) et `I7 ✅` (`audience=educi-backend`)
 - [ ] Navigateur : accepter le certificat auto-signé (staging) et vérifier l'affichage
 - [ ] Console admin bloquée : `curl -k -o /dev/null -w '%{http_code}' https://auth.educi-platform.com/admin/` → `404`
       depuis une IP autre que `ADMIN_ALLOWED_IP` (même test pour `/realms/master/`). Pour administrer :
