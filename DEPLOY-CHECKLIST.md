@@ -110,6 +110,7 @@ chmod 644 keycloak/vault/*
 ```
 
 - [ ] `.env` rempli avec toutes les valeurs (pas de `REMPLIR_DEPUIS_BITWARDEN` restant)
+- [ ] `.env` contient `DOMAIN` et `ACME_EMAIL` (obligatoires : `docker compose` refuse de démarrer sans eux ; pas d'adresse en `example.com`, refusée par Let's Encrypt)
 - [ ] `keycloak/vault/educi_smtppassword` et `educi_adminclientsecret` présents, sans `\n` final
 - [ ] `chmod 644` appliqué sur les deux fichiers vault
 - [ ] `keycloak/realm-prod.json` présent (fourni dans le repo, sans eleve.demo/admin.demo)

@@ -10,12 +10,15 @@
 ##   - KEYCLOAK_ISSUER public (https://auth.DOMAIN) pour validation 'iss' ;
 ##     KEYCLOAK_JWKS interne (http://keycloak:8080) pour clés JWKS
 ##   - NEXTAUTH_URL=https://DOMAIN, KEYCLOAK_ISSUER=https://auth.DOMAIN/realms/educi
-##   - DOMAIN variable (ex. educi-platform.com) ; ACME_STAGING=1 pour tests initiaux
+##   - DOMAIN et ACME_EMAIL obligatoires (ex. educi-platform.com) ;
+##     ACME_CA=<URL staging> pour les tests initiaux
 ##
 ## Prérequis avant premier lancement :
 ##   - DNS : A @ DOMAIN → IP serveur, A auth DOMAIN → IP serveur
 ##   - Secrets dans /opt/educi/.env + /opt/educi/keycloak/vault/*
-##   - Pour staging Let's Encrypt : exporter ACME_STAGING=1 (désactive limite taux)
+##   - DOMAIN et ACME_EMAIL définis (dans .env ou exportés)
+##   - Pour staging Let's Encrypt :
+##       ACME_CA=https://acme-staging-v02.api.letsencrypt.org/directory
 ## ============================================================================
 
 services:
@@ -27,12 +30,14 @@ services:
       - "80:80"
       - "443:443"
     environment:
-      DOMAIN: ${DOMAIN}
-      ACME_EMAIL: ${ACME_EMAIL:-admin@example.com}
+      DOMAIN: ${DOMAIN:?DOMAIN est requis (ex. educi-platform.com)}
       # Répertoire ACME : production par défaut. Pour les tests (pas de rate limit,
       # certificats non fiables) :
       #   ACME_CA=https://acme-staging-v02.api.letsencrypt.org/directory
       ACME_CA: ${ACME_CA:-https://acme-v02.api.letsencrypt.org/directory}
+      # Obligatoire : Let's Encrypt refuse les contacts en example.com, il n'y a
+      # donc volontairement plus de valeur par défaut.
+      ACME_EMAIL: ${ACME_EMAIL:?ACME_EMAIL est requis (adresse de contact Let's Encrypt)}
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy_data:/data
@@ -134,7 +139,8 @@ volumes:
 # NOTES D'UTILISATION
 # ============================================================================
 # Premier lancement (staging Let's Encrypt — évite les limites de taux) :
-#   ACME_STAGING=1 DOMAIN=educi-platform.com \
+#   ACME_CA=https://acme-staging-v02.api.letsencrypt.org/directory \
+#   DOMAIN=educi-platform.com ACME_EMAIL=<adresse de contact> \
 #   docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d
 #
 # Vérifier les certificats staging (auto-signés par Let's Encrypt staging) :

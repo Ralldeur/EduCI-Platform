@@ -3,7 +3,9 @@
 
 # Configuration globale
 {
-    # Email pour Let's Encrypt (requis)
+    # Email pour Let's Encrypt (requis — docker-compose.prod.yml refuse de
+    # démarrer sans ACME_EMAIL ; ne pas utiliser un domaine example.com,
+    # refusé par Let's Encrypt)
     email {$ACME_EMAIL}
 
     # Serveur ACME. Le Caddyfile n'a pas de conditionnelle : on passe
