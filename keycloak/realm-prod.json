@@ -31,9 +31,21 @@
     "realm": [
       { "name": "ROLE_STUDENT" },
       { "name": "ROLE_TEACHER" },
-      { "name": "ROLE_ADMIN" }
+      { "name": "ROLE_ADMIN" },
+      { "name": "offline_access", "description": "${role_offline-access}" },
+      { "name": "uma_authorization", "description": "${role_uma_authorization}" },
+      {
+        "name": "default-roles-educi",
+        "description": "${role_default-roles}",
+        "composite": true,
+        "composites": {
+          "realm": ["offline_access", "uma_authorization", "ROLE_STUDENT"],
+          "client": { "account": ["view-profile", "manage-account"] }
+        }
+      }
     ]
   },
+  "defaultRole": { "name": "default-roles-educi", "composite": true, "clientRole": false },
   "clients": [
     {
       "clientId": "educi-frontend",

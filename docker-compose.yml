@@ -329,6 +329,27 @@ services:
     networks: [educi-net]
     restart: "no"
 
+  # Aligne le Keycloak EN SERVICE sur keycloak/realm-*.json (rôle par défaut,
+  # PKCE, mapper d'audience) : --import-realm ne réimporte jamais un realm
+  # existant. Manuel uniquement (profil "manual") :
+  #   docker compose --profile manual run --rm keycloak-sync-realm
+  # Utilise le compte admin du realm master (modifier les clients et les
+  # rôles par défaut dépasse les droits d'educi-admin-service).
+  keycloak-sync-realm:
+    image: alpine:3.20
+    profiles: ["manual"]
+    depends_on:
+      keycloak: { condition: service_started }
+    environment:
+      REALM_PROFILE: dev
+      KEYCLOAK_ADMIN: ${KEYCLOAK_ADMIN:-admin}
+      KEYCLOAK_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:-admin}
+    volumes:
+      - ./scripts/keycloak-sync-realm.sh:/keycloak-sync-realm.sh:ro
+    entrypoint: ["/bin/sh", "/keycloak-sync-realm.sh"]
+    networks: [educi-net]
+    restart: "no"
+
   # Corrige les rôles CLIENT "account" (view-profile/manage-account)
   # manquants sur les comptes importés en bloc via realm-export.json
   # (eleve.demo/admin.demo, et tout futur import similaire) — requis par

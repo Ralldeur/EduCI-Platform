@@ -1,0 +1,96 @@
+#!/bin/sh
+# ============================================================================
+# Aligne un Keycloak DÉJÀ EN SERVICE sur keycloak/realm-*.json (idempotent).
+#
+# Pourquoi : --import-realm ne réimporte jamais un realm qui existe déjà
+# ("Realm 'educi' already exists. Import skipped."). Une modification de
+# realm-export.json / realm-prod.json ne touche donc que les installations
+# NEUVES ; ce script applique les mêmes changements à l'instance en cours.
+#
+# Changements appliqués (mêmes valeurs que dans les fichiers de realm) :
+#   I17 - ROLE_STUDENT dans le rôle composite par défaut (default-roles-educi) :
+#         tout compte créé par l'inscription reçoit ROLE_STUDENT.
+#
+# Avant toute écriture, le script LISTE (noms seulement) les comptes qui
+# n'ont aucun rôle ROLE_* — il ne les modifie pas. Ceux qui portent déjà
+# default-roles-educi hériteront de ROLE_STUDENT via le composite (I17).
+#
+# Pourquoi le compte admin du realm master et pas educi-admin-service :
+# ce compte de service n'a que manage-users + view-clients (moindre
+# privilège, voir keycloak-fix-roles.sh) ; modifier les rôles par défaut et
+# les clients exige manage-realm / manage-clients. Script manuel (profil
+# "manual"), jamais lancé au démarrage :
+#   docker compose --profile manual run --rm keycloak-sync-realm
+#   (prod : ajouter -f docker-compose.prod.yml, qui fixe REALM_PROFILE=prod)
+# ============================================================================
+set -u
+
+KEYCLOAK="${KEYCLOAK_URL:-http://keycloak:8080}"
+REALM="educi"
+FRONTEND_CLIENT="educi-frontend"
+AUDIENCE_CLIENT="educi-backend"
+AUDIENCE_MAPPER="educi-backend-audience"
+PROFILE="${REALM_PROFILE:-dev}"
+ADMIN_USER="${KEYCLOAK_ADMIN:-}"
+ADMIN_PASS="${KEYCLOAK_ADMIN_PASSWORD:-}"
+
+log() { echo "[keycloak-sync-realm] $*"; }
+
+case "$PROFILE" in dev|prod) ;; *) log "❌ REALM_PROFILE doit valoir dev ou prod (reçu : $PROFILE)"; exit 1 ;; esac
+if [ -z "$ADMIN_USER" ] || [ -z "$ADMIN_PASS" ]; then
+  log "❌ KEYCLOAK_ADMIN / KEYCLOAK_ADMIN_PASSWORD manquants."
+  exit 1
+fi
+if ! command -v jq >/dev/null 2>&1 || ! command -v curl >/dev/null 2>&1; then
+  apk add --no-cache curl jq >/dev/null 2>&1 || { log "❌ installation de curl/jq impossible"; exit 1; }
+fi
+
+# --- Token admin (realm master, client admin-cli) ---------------------------
+TOKEN=""
+i=0
+while [ -z "$TOKEN" ]; do
+  TOKEN=$(curl -s -X POST "$KEYCLOAK/realms/master/protocol/openid-connect/token" \
+    --data-urlencode "client_id=admin-cli" --data-urlencode "grant_type=password" \
+    --data-urlencode "username=$ADMIN_USER" --data-urlencode "password=$ADMIN_PASS" \
+    | jq -r '.access_token // empty')
+  [ -n "$TOKEN" ] && break
+  i=$((i + 1)); [ "$i" -gt 36 ] && { log "❌ authentification admin impossible après 3 min"; exit 1; }
+  sleep 5
+done
+log "profil=$PROFILE, token admin obtenu."
+
+API="$KEYCLOAK/admin/realms/$REALM"
+api() { # api METHODE CHEMIN [CORPS_JSON] -> corps de réponse ; échoue si HTTP >= 400
+  _out=$(curl -s -w '\n%{http_code}' -X "$1" "$API$2" -H "Authorization: Bearer $TOKEN" \
+    -H "Content-Type: application/json" ${3:+-d "$3"})
+  _code=$(printf '%s' "$_out" | tail -n 1)
+  printf '%s' "$_out" | sed '$d'
+  [ "$_code" -lt 400 ] || { log "❌ $1 $2 -> HTTP $_code" >&2; return 1; }
+}
+
+# --- 0. Comptes sans aucun rôle ROLE_* (liste seulement) --------------------
+DEFAULT_ROLE_NAME=$(api GET "" | jq -r '.defaultRole.name')
+DEFAULT_ROLE_ID=$(api GET "" | jq -r '.defaultRole.id')
+log "comptes sans rôle ROLE_* (aucune modification) :"
+NO_ROLE=$(api GET "/users?max=1000&briefRepresentation=true" | jq -r '.[] | select(.username | startswith("service-account-") | not) | "\(.id) \(.username)"' |
+while read -r uid uname; do
+  roles=$(api GET "/users/$uid/role-mappings/realm/composite" | jq -r '[.[].name] | join(",")')
+  case ",$roles," in *,ROLE_*) continue ;; esac
+  case ",$roles," in
+    *",$DEFAULT_ROLE_NAME,"*) echo "    - $uname   (porte $DEFAULT_ROLE_NAME : héritera de ROLE_STUDENT)" ;;
+    *) echo "    - $uname   (sans $DEFAULT_ROLE_NAME : restera sans rôle)" ;;
+  esac
+done)
+echo "${NO_ROLE:-    (aucun)}"
+
+# --- 1. I17 : ROLE_STUDENT dans le composite par défaut ---------------------
+if api GET "/roles-by-id/$DEFAULT_ROLE_ID/composites/realm" | jq -e 'any(.[]; .name == "ROLE_STUDENT")' >/dev/null; then
+  log "I17 ✅ ROLE_STUDENT déjà dans $DEFAULT_ROLE_NAME."
+else
+  STUDENT=$(api GET "/roles/ROLE_STUDENT") || exit 1
+  api POST "/roles-by-id/$DEFAULT_ROLE_ID/composites" "[$STUDENT]" >/dev/null || exit 1
+  log "I17 🔧 ROLE_STUDENT ajouté à $DEFAULT_ROLE_NAME."
+fi
+
+# --- 4. État final -----------------------------------------------------------
+log "état I17 : ROLE_STUDENT dans $DEFAULT_ROLE_NAME = $(api GET "/roles-by-id/$DEFAULT_ROLE_ID/composites/realm" | jq 'any(.[]; .name == "ROLE_STUDENT")')"
