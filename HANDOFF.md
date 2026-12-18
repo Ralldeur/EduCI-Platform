@@ -5,7 +5,18 @@ secrète dans ce fichier (il est suivi par git) — voir `SECRETS-TEMPORAIRE.md`
 (hors dépôt, sur le Bureau) pour les vraies valeurs actuelles, à transférer
 dans un gestionnaire de mots de passe puis à supprimer.
 
-Dernière mise à jour : 2026-10-11.
+Dernière mise à jour : 2026-12-18.
+
+---
+
+## ⚠️ STATUT PRODUCTION (archivé)
+
+**La production sur Contabo (<IP du serveur>) est arrêtée depuis décembre 2026** —
+l'abonnement n'a pas été renouvelé. Le projet est **en développement local uniquement**.
+
+Les sections ci-dessous concernant le serveur, SSH, pare-feu et déploiement sont **archivées** :
+elles restent valables *seulement si on redéploie un jour sur un nouveau serveur*.
+Elles ne sont pas supprimées pour garder la trace de la configuration qui fonctionnait.
 
 ---
 
@@ -78,7 +89,7 @@ relancer.
 
 ---
 
-## 2. Se connecter au serveur de production (Contabo)
+## 2. Se connecter au serveur de production (Contabo) — ARCHIVÉE
 
 ```bash
 ssh -i ~/.ssh/educi_contabo root@<IP du serveur>
@@ -91,9 +102,11 @@ ssh -i ~/.ssh/educi_contabo root@<IP du serveur>
 - Code applicatif sur le serveur : `/opt/educi` (clone git de ce même
   dépôt, branche `main`).
 
+⚠️ **Cette section est archivée** — le serveur Contabo n'existe plus (abonnement non renouvelé déc. 2026). Valable seulement si on redéploie.
+
 ---
 
-## 3. Déployer un changement de code en production
+## 3. Déployer un changement de code en production — ARCHIVÉE
 
 1. En local : commit + push sur `main` comme d'habitude.
    ```bash
@@ -131,6 +144,8 @@ main :
 scp -i ~/.ssh/educi_contabo <fichier local> root@<IP du serveur>:/opt/educi/<chemin>
 ```
 
+⚠️ **Cette section est archivée** — le serveur Contabo n'existe plus (abonnement non renouvelé déc. 2026). Valable seulement si on redéploie.
+
 ---
 
 ## 4. Logs et redémarrage des services
@@ -158,6 +173,8 @@ docker compose ps                                                   # local
 docker compose -f docker-compose.yml -f docker-compose.prod.yml ps  # prod
 ```
 
+⚠️ **La partie prod de cette section est archivée** — le serveur Contabo n'existe plus. Valable seulement si on redéploie.
+
 ---
 
 ## 5. Emplacement des secrets (valeurs dans SECRETS-TEMPORAIRE.md, pas ici)
@@ -171,7 +188,7 @@ docker compose -f docker-compose.yml -f docker-compose.prod.yml ps  # prod
 | `KEYCLOAK_CLIENT_SECRET` | vide partout — client `educi-frontend` public (PKCE), pas de secret | vide |
 | `KEYCLOAK_ADMIN_CLIENT_SECRET` | `.env` (racine) + doit correspondre au vault `keycloak/vault/educi_adminclientsecret` | `/opt/educi/.env` + `/opt/educi/keycloak/vault/educi_adminclientsecret` |
 | Mot de passe SMTP (Brevo) | `keycloak/vault/educi_smtppassword` (jamais dans `realm-export.json`, référencé via `${vault.smtppassword}`) | `/opt/educi/keycloak/vault/educi_smtppassword` (copié depuis le local, même valeur) |
-| Accès SSH serveur | — | clé privée `~/.ssh/educi_contabo` sur cette machine ; mot de passe root initial encore valide (voir SECRETS-TEMPORAIRE.md) |
+| Accès SSH serveur | — | ~~clé privée `~/.ssh/educi_contabo` sur cette machine ; mot de passe root initial encore valide (voir SECRETS-TEMPORAIRE.md)~~ — **ARCHIVÉ** (serveur Contabo arrêté déc. 2026) |
 
 Voir `keycloak/README.md` pour le détail du mécanisme de vault Keycloak
 (convention de nommage, comment ajouter un nouveau secret).
@@ -223,9 +240,9 @@ toi seul connais avec certitude.
   educi-keycloak-fix-roles`), sans bloquer le reste des services (aucun
   autre service n'en dépend). N'affecte pas les vrais comptes élèves inscrits
   normalement, qui ont toujours eu ce qu'il faut par défaut.
-- **Domaine et HTTPS** : pas de nom de domaine acheté (contrainte de
+- **Domaine et HTTPS (ARCHIVÉ — serveur arrêté)** : pas de nom de domaine acheté (contrainte de
   paiement temporaire, voir conversation du 2026-09-04/05). Le serveur
-  tourne en HTTP simple sur l'IP brute (`<IP du serveur>`), avec accès
+  tournait en HTTP simple sur l'IP brute (`<IP du serveur>`), avec accès
   restreint par pare-feu (`ufw`) à une seule IP autorisée
   (`<IP de l'auteur>`, celle de l'auteur au moment du déploiement — **à
   vérifier/mettre à jour si elle a changé**, via
@@ -235,11 +252,9 @@ toi seul connais avec certitude.
   (Caddy recommandé, gère Let's Encrypt automatiquement) — voir les
   commentaires `IP_TEMPORAIRE` dans ce fichier, qui listent précisément ce
   qui doit changer.
-- **IP supplémentaires à autoriser** : trois IP sont désormais autorisées
+- **IP supplémentaires à autoriser (ARCHIVÉ — serveur arrêté)** : trois IP étaient autorisées
   (`<IP de l'auteur>`, `<IP d'un testeur>` et `<IP d'un testeur>`, ces deux
-  dernières ajoutées le 2026-09-14 pour des testeurs de confiance). Si
-  d'autres personnes doivent tester la plateforme, même procédure :
-  `ufw allow from <IP> to any port 3000,8080 proto tcp` sur le serveur.
+  dernières ajoutées le 2026-09-14 pour des testeurs de confiance).
 - ~~Incohérence `KEYCLOAK_ADMIN_CLIENT_SECRET` détectée le 2026-09-14~~ —
   **résolue le 2026-09-18** : la valeur des `.env` était celle réellement
   active côté Keycloak (confirmé via `keycloak-fix-roles`, qui s'authentifie
@@ -250,10 +265,10 @@ toi seul connais avec certitude.
   local. Vérifié en prod : `.env` et vault y étaient déjà cohérents, rien à
   changer côté serveur. Détail dans le journal de session ci-dessous
   (section 10).
-- **Mot de passe root SSH** : toujours actif en plus de la clé. À changer
+- **Mot de passe root SSH (ARCHIVÉ — serveur arrêté)** : ~~toujours actif en plus de la clé. À changer
   ou désactiver (authentification par clé uniquement) une fois à l'aise
   avec l'accès par clé — voir SECRETS-TEMPORAIRE.md pour le mot de passe
-  actuel.
+  actuel~~
 - **Comptes de démo** (`eleve.demo`/`admin.demo`, mots de passe committés
   en clair dans `realm-export.json`) : acceptables pour les tests internes
   actuels, mais **à neutraliser avant toute ouverture publique réelle** —
@@ -546,4 +561,18 @@ création/actualisation des discussions.
   automatique. Le cas où Keycloak renvoie `invalid_grant` reste géré par une
   reconnexion, mais sa cause locale profonde n'est pas identifiée.
 - **Déploiement** : ces changements ne sont vérifiés qu'en local et ne sont
-  pas déployés en production.
+  pas déployés en production (production archivée — serveur arrêté déc. 2026).
+
+---
+
+## 14. Redéployer plus tard (prérequis dans l'ordre)
+
+Si le projet doit être remis en production un jour, voici les étapes
+prérequises **dans l'ordre** avant tout `docker compose up` :
+
+1. **Acheter le domaine** — pointer le DNS (A record) vers l'IP du nouveau serveur.
+2. **Louer un serveur** — VPS Linux (ex. Contabo, Hetzner, DigitalOcean, Scaleway) avec Docker + Docker Compose installés, IP publique statique.
+3. **Restaurer les secrets depuis Bitwarden** — importer/cloner le coffre Bitwarden contenant : `POSTGRES_PASSWORD`, `KEYCLOAK_ADMIN_PASSWORD`, `GROQ_API_KEY`, `NEXTAUTH_SECRET`, `KEYCLOAK_ADMIN_CLIENT_SECRET`, mot de passe SMTP Brevo, clé SSH serveur. Créer `/opt/educi/.env` et `/opt/educi/keycloak/vault/*` sur le serveur avec ces valeurs.
+4. **Déployer avec Caddy et HTTPS dès le départ** — utiliser `docker-compose.prod.yml` modifié pour inclure Caddy en reverse proxy (termination TLS, Let's Encrypt automatique, redirection HTTP→HTTPS). Ne jamais exposer les ports 3000/8080 directement sans Caddy devant.
+
+L'ordre est important : le domaine doit exister pour que Caddy puisse obtenir un certificat Let's Encrypt valide au premier démarrage.
