@@ -96,11 +96,16 @@ wc -c keycloak/vault/educi_adminclientsecret
 
 # 4. Permissions (Keycloak tourne en non-root dans le conteneur)
 chmod 644 keycloak/vault/*
+
+# 5. Realm de production : copier le fichier dédié (sans comptes demo)
+cp keycloak/realm-prod.json keycloak/realm-export.json
+# (docker-compose.prod.yml monte realm-prod.json à la place de realm-export.json)
 ```
 
 - [ ] `.env` rempli avec toutes les valeurs (pas de `REMPLIR_DEPUIS_BITWARDEN` restant)
 - [ ] `keycloak/vault/educi_smtppassword` et `educi_adminclientsecret` présents, sans `\n` final
 - [ ] `chmod 644` appliqué sur les deux fichiers vault
+- [ ] `keycloak/realm-prod.json` présent (fourni dans le repo, sans eleve.demo/admin.demo)
 
 ---
 
@@ -129,12 +134,15 @@ docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d
 
 > **SEULEMENT après validation complète en staging.**
 
+⚠️ **JAMAIS `docker compose down -v` en production : efface Postgres, Qdrant, Keycloak.**
+
 Sur le serveur :
 
 ```bash
-# 1. Arrêter + supprimer volumes Caddy (force nouveaux certificats)
-docker compose -f docker-compose.yml -f docker-compose.prod.yml down -v
-# ou ciblé : docker volume rm educi_caddy_data educi_caddy_config
+# 1. Arrêter caddy, puis supprimer SEULEMENT son volume de données
+docker compose -f docker-compose.yml -f docker-compose.prod.yml stop caddy
+docker volume rm educi_caddy_data
+# (le nom exact peut varier : docker volume ls | grep caddy_data)
 
 # 2. Relancer SANS ACME_STAGING (production)
 DOMAIN=educi-platform.com \
@@ -213,13 +221,21 @@ sudo bash scripts/harden-ssh.sh
 
 ## 12. Realm de production séparé (recommandé)
 
-> Voir `keycloak/README.md` section "Comptes de démo à neutraliser".
-> Ne pas importer `realm-export.json` tel quel (contient `eleve.demo`/`admin.demo`
-> avec mots de passe committés en clair dans l'historique git).
+> Le fichier `keycloak/realm-prod.json` est fourni dans le repo (sans eleve.demo/admin.demo,
+> redirectUris/webOrigins limités à https://educi-platform.com). Il est monté automatiquement
+> par docker-compose.prod.yml à la place de realm-export.json.
 
-- [ ] Exporter `realm-export.prod.json` sans comptes de démo
-- [ ] Ou : importer `realm-export.json` puis supprimer/désactiver les comptes de démo via console admin
-- [ ] Documenter la procédure dans HANDOFF.md
+**Créer le premier administrateur** (après le premier démarrage, realm importé) :
+
+1. S'inscrire normalement via l'UI : `https://educi-platform.com/register`
+2. Vérifier l'email (lien reçu sur la boîte mail)
+3. Se connecter à la console Keycloak : `https://auth.educi-platform.com/admin`
+   - Identifiants : `KEYCLOAK_ADMIN` / `KEYCLOAK_ADMIN_PASSWORD` (du .env)
+4. Dans le realm `educi` → Users → sélectionner l'utilisateur créé
+5. Role mapping → Assign role → `ROLE_ADMIN`
+6. L'utilisateur a maintenant accès au panel `/admin` de l'application
+
+> Note : pas de comptes demo pré-créés. Le premier admin est créé par inscription réelle.
 
 ---
 
