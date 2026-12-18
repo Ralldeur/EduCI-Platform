@@ -70,8 +70,12 @@ services:
     ports: !reset []
     # NOTE : le port 8080 reste accessible DANS le réseau docker (keycloak:8080)
     # pour les appels serveur-à-serveur (gateway, frontend interne, keycloak-fix-roles).
-    # Realm de production (sans comptes demo) : override du volume realm-export.json
-    volumes: !reset
+    # Realm de production (sans comptes demo) : remplace le montage de realm-export.json.
+    # !override (Compose ≥ 2.24.4) REMPLACE la liste par celle-ci. Ne pas utiliser
+    # !reset ici : !reset ignore la liste fournie et laisse Keycloak SANS aucun volume
+    # (ni realm importé, ni vault) — vérifiable avec
+    #   docker compose -f docker-compose.yml -f docker-compose.prod.yml config --no-interpolate
+    volumes: !override
       - ./keycloak/realm-prod.json:/opt/keycloak/data/import/realm-export.json:ro
       - ./keycloak/vault:/opt/keycloak/vault:ro
 

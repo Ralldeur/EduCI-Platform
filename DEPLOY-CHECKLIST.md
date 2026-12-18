@@ -102,9 +102,11 @@ wc -c keycloak/vault/educi_adminclientsecret
 # 4. Permissions (Keycloak tourne en non-root dans le conteneur)
 chmod 644 keycloak/vault/*
 
-# 5. Realm de production : copier le fichier dédié (sans comptes demo)
-cp keycloak/realm-prod.json keycloak/realm-export.json
-# (docker-compose.prod.yml monte realm-prod.json à la place de realm-export.json)
+# 5. Realm de production : RIEN à copier. docker-compose.prod.yml monte
+#    directement keycloak/realm-prod.json comme fichier d'import (ne pas
+#    écraser realm-export.json : fichier suivi par git, le git pull de
+#    scripts/deploy.sh échouerait ensuite). Ses placeholders ${DOMAIN} sont
+#    remplacés par Keycloak à l'import à partir de la variable DOMAIN.
 ```
 
 - [ ] `.env` rempli avec toutes les valeurs (pas de `REMPLIR_DEPUIS_BITWARDEN` restant)
