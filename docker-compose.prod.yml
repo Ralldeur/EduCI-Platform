@@ -131,6 +131,17 @@ services:
       # (résout vers host-gateway qui n'est pas utilisé car KEYCLOAK_INTERNAL_ISSUER pointe
       # vers le nom de service docker "keycloak").
 
+  # ---------- BOOTSTRAP (ingestion RAG) ----------
+  # Hors du démarrage en prod (B6) : le profil "manual" n'est jamais actif par
+  # défaut, donc "up -d" ne lance pas ce conteneur. Le RAG est donc VIDE au
+  # départ en prod. Ingestion : via /admin/lessons (compte ROLE_ADMIN), ou
+  # ponctuellement :
+  #   BOOTSTRAP_KC_USER=<admin> BOOTSTRAP_KC_PASSWORD=<mdp> \
+  #   docker compose -f docker-compose.yml -f docker-compose.prod.yml \
+  #     --profile manual run --rm bootstrap
+  bootstrap:
+    profiles: ["manual"]
+
 volumes:
   caddy_data:
   caddy_config:

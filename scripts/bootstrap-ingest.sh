@@ -29,8 +29,14 @@ set -u
 QDRANT="http://qdrant:6333"
 GATEWAY="http://gateway:8000"
 KEYCLOAK="http://keycloak:8080"
-KC_USER="admin.demo"
-KC_PASS="<mot de passe de démo retiré>"
+# Compte ROLE_ADMIN utilisé pour appeler POST /api/ml/lessons/ingest.
+# Le mot de passe n'est JAMAIS écrit dans ce fichier (suivi par git) : il est
+# lu depuis l'environnement (BOOTSTRAP_KC_PASSWORD, voir docker-compose.yml et
+# .env). En dev : mot de passe du compte de démo admin.demo. En prod, ce
+# conteneur ne démarre pas tout seul (profil "manual") et admin.demo n'existe
+# pas : fournir un vrai compte admin si on le lance à la main.
+KC_USER="${BOOTSTRAP_KC_USER:-admin.demo}"
+KC_PASS="${BOOTSTRAP_KC_PASSWORD:-}"
 COLLECTION="curriculum_educi"
 
 echo "🥾 [bootstrap] installation de curl..."
@@ -41,6 +47,13 @@ count=$(curl -s "$QDRANT/collections/$COLLECTION" | grep -o '"points_count":[0-9
 if [ -n "${count:-}" ] && [ "${count}" -gt 0 ] 2>/dev/null; then
   echo "✅ [bootstrap] curriculum déjà indexé ($count points) — rien à faire."
   exit 0
+fi
+
+# Identifiants requis seulement s'il reste quelque chose à ingérer.
+if [ -z "$KC_PASS" ]; then
+  echo "❌ [bootstrap] BOOTSTRAP_KC_PASSWORD est vide — ingestion impossible."
+  echo "   Définir BOOTSTRAP_KC_PASSWORD (et BOOTSTRAP_KC_USER si besoin) dans .env."
+  exit 1
 fi
 
 # 2. Créer la collection si absente (768 dims = nomic-embed-text, distance Cosine)

@@ -56,9 +56,14 @@ Accès une fois démarré :
   (`C:\Windows\System32\drivers\etc\hosts` sous Windows) — sinon le login
   échoue. Entrée attendue : `127.0.0.1 keycloak.local`.
 
-Comptes de test (realm `educi`, voir `keycloak/README.md`) :
-- `admin.demo` / `<mot de passe de démo retiré>` (rôle admin)
-- `eleve.demo` / `<mot de passe de démo retiré>` (rôle élève)
+Comptes de test (realm `educi`, dev local uniquement, voir `keycloak/README.md`) :
+- `admin.demo` (rôle admin)
+- `eleve.demo` (rôle élève)
+
+Mots de passe : dans le gestionnaire de mots de passe (pas dans ce fichier).
+Le conteneur `bootstrap` lit celui de `admin.demo` depuis
+`BOOTSTRAP_KC_PASSWORD` dans le `.env` racine (voir `.env.example`) — sans
+cette variable, l'ingestion automatique de `BDD/` s'arrête avec un message.
 
 ### Lancer le frontend seul en mode dev (hors Docker, hot-reload)
 

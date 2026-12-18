@@ -320,6 +320,12 @@ services:
       - ./BDD:/BDD:ro
       - ./scripts/bootstrap-ingest.sh:/bootstrap-ingest.sh:ro
     entrypoint: ["/bin/sh", "/bootstrap-ingest.sh"]
+    # Identifiants du compte admin utilisé pour l'ingestion : jamais en clair
+    # dans le dépôt, à définir dans .env (voir .env.example). Sans mot de
+    # passe, le script s'arrête avec un message (sauf si le RAG est déjà indexé).
+    environment:
+      BOOTSTRAP_KC_USER: ${BOOTSTRAP_KC_USER:-admin.demo}
+      BOOTSTRAP_KC_PASSWORD: ${BOOTSTRAP_KC_PASSWORD:-}
     networks: [educi-net]
     restart: "no"
 

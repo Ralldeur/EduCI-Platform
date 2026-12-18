@@ -131,6 +131,10 @@ docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d
 ```
 
 - [ ] `docker compose ps` : tous les services `Up` / `healthy`
+- [ ] ⚠️ **Le RAG est vide au départ en prod** : le conteneur `bootstrap` (ingestion de `BDD/`) a le
+      profil `manual` et ne démarre pas avec `up -d`. Ingérer les cours via `/admin/lessons` une fois
+      le premier admin créé (étape 12), ou lancer à la main `BOOTSTRAP_KC_USER=<admin> BOOTSTRAP_KC_PASSWORD=<mdp>
+      docker compose -f docker-compose.yml -f docker-compose.prod.yml --profile manual run --rm bootstrap`
 - [ ] `docker logs educi-caddy` : "Obtained certificate" (staging) pour les deux domaines
 - [ ] Test frontend : `curl -k https://educi-platform.com` → HTML retourné (200)
 - [ ] Test Keycloak : `curl -k https://auth.educi-platform.com/realms/educi` → JSON issuer (200)
