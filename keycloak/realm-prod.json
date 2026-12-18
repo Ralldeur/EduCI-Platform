@@ -19,7 +19,7 @@
   "smtpServer": {
     "host": "smtp-relay.brevo.com",
     "port": "587",
-    "from": "noreply@{$DOMAIN}",
+    "from": "noreply@${DOMAIN}",
     "fromDisplayName": "EduCI",
     "auth": "true",
     "starttls": "true",
@@ -42,10 +42,10 @@
       "standardFlowEnabled": true,
       "directAccessGrantsEnabled": true,
       "redirectUris": [
-        "https://{$DOMAIN}/*"
+        "https://${DOMAIN}/*"
       ],
       "webOrigins": [
-        "https://{$DOMAIN}"
+        "https://${DOMAIN}"
       ],
       "protocol": "openid-connect",
       "attributes": {

@@ -176,10 +176,11 @@ Dans Brevo (console) :
 - [ ] Vérifier le domaine dans Brevo (bouton "Verify")
 
 Dans Keycloak (realm `educi`) :
-- [ ] Modifier `smtpServer.from` → `noreply@educi-platform.com`
-- [ ] Modifier `smtpServer.fromDisplayName` → `EduCI`
-- [ ] **Soit** via console admin Keycloak (Realm Settings → Email)
-- [ ] **Soit** via API Admin (PUT `/admin/realms/educi`) — le realm existant n'est pas réimporté
+- [ ] Vérifier `smtpServer.from` = `noreply@<DOMAIN>` (déjà fixé à l'import par
+      `realm-prod.json` via `${DOMAIN}` ; Realm Settings → Email)
+- [ ] Si le realm a été importé avant ce correctif (ou avec un autre domaine) :
+      le modifier à la main — console admin (Realm Settings → Email) ou API Admin
+      (PUT `/admin/realms/educi`) — car un realm existant n'est jamais réimporté
 
 > Note : le mot de passe SMTP reste dans `keycloak/vault/educi_smtppassword` (inchangé).
 
@@ -230,8 +231,9 @@ sudo bash scripts/harden-ssh.sh
 ## 12. Realm de production séparé (recommandé)
 
 > Le fichier `keycloak/realm-prod.json` est fourni dans le repo (sans eleve.demo/admin.demo,
-> redirectUris/webOrigins limités à https://educi-platform.com). Il est monté automatiquement
-> par docker-compose.prod.yml à la place de realm-export.json.
+> redirectUris/webOrigins limités à `https://${DOMAIN}`, remplacé par Keycloak à l'import
+> à partir de la variable `DOMAIN` du conteneur). Il est monté automatiquement par
+> docker-compose.prod.yml à la place de realm-export.json.
 
 **Créer le premier administrateur** (après le premier démarrage, realm importé) :
 

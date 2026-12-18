@@ -52,6 +52,11 @@ services:
     # KC_HOSTNAME_URL / KC_HOSTNAME_ADMIN_URL sont ignorés en 24 (ancien système).
     command: ["start", "--vault=file", "--import-realm", "--vault-dir=/opt/keycloak/vault"]
     environment:
+      # Lu par Keycloak à l'import du realm : keycloak/realm-prod.json référence
+      # ${DOMAIN} (redirectUris, webOrigins, smtpServer.from) — Keycloak remplace
+      # ces placeholders par les variables d'environnement du conteneur au moment
+      # de --import-realm. Sans cette variable, le placeholder resterait tel quel.
+      DOMAIN: ${DOMAIN:?DOMAIN est requis (ex. educi-platform.com)}
       # Hostname public pour Keycloak (sous-domaine auth.DOMAIN)
       # KC_HOSTNAME_STRICT: "true" empêche le poisonnage via Host header.
       KC_HOSTNAME: auth.${DOMAIN}
