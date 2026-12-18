@@ -1,21 +1,28 @@
 # Caddyfile pour EduCI — reverse proxy avec Let's Encrypt automatique
-# Variables injectées via docker-compose.prod.yml (env: DOMAIN, ACME_STAGING, ACME_EMAIL)
+# Variables injectées via docker-compose.prod.yml (env: DOMAIN, ACME_CA, ACME_EMAIL)
 
 # Configuration globale
 {
     # Email pour Let's Encrypt (requis)
     email {$ACME_EMAIL}
 
-    # Serveur ACME : staging pour tests (évite rate limits), prod pour réel
-    # ACME_STAGING=1 → https://acme-staging-v02.api.letsencrypt.org/directory
-    # ACME_STAGING=0 (défaut) → https://acme-v02.api.letsencrypt.org/directory
-    {$if env.ACME_STAGING == "1"}
-    acme_ca https://acme-staging-v02.api.letsencrypt.org/directory
-    {$end}
+    # Serveur ACME. Le Caddyfile n'a pas de conditionnelle : on passe
+    # directement l'URL du répertoire ACME via la variable ACME_CA.
+    #   production (défaut, voir docker-compose.prod.yml) :
+    #     https://acme-v02.api.letsencrypt.org/directory
+    #   staging (tests, pas de rate limit, certificats non fiables) :
+    #     ACME_CA=https://acme-staging-v02.api.letsencrypt.org/directory
+    acme_ca {$ACME_CA:https://acme-v02.api.letsencrypt.org/directory}
 }
 
 # ---------- FRONTEND (app principale) ----------
 https://{$DOMAIN} {
+    # Autoriser corps de requête jusqu'à 25 Mo (uploads photos/leçons).
+    # Directive de site (request_body), pas une sous-directive de reverse_proxy.
+    request_body {
+        max_size 25MB
+    }
+
     # Proxy vers frontend Next.js (port 3000 interne)
     reverse_proxy frontend:3000 {
         # Pour le streaming SSE (/api/chat) : désactiver la mise en tampon
@@ -27,9 +34,6 @@ https://{$DOMAIN} {
         header_up X-Forwarded-For {remote_host}
         header_up X-Forwarded-Proto {scheme}
         header_up X-Forwarded-Host {host}
-
-        # Autoriser corps de requête ≥ 25 Mo (uploads photos/leçons)
-        max_request_body 25MB
     }
 
     # En-têtes de sécurité (base)

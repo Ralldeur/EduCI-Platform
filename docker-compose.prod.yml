@@ -28,8 +28,11 @@ services:
       - "443:443"
     environment:
       DOMAIN: ${DOMAIN}
-      ACME_STAGING: ${ACME_STAGING:-0}
       ACME_EMAIL: ${ACME_EMAIL:-admin@example.com}
+      # Répertoire ACME : production par défaut. Pour les tests (pas de rate limit,
+      # certificats non fiables) :
+      #   ACME_CA=https://acme-staging-v02.api.letsencrypt.org/directory
+      ACME_CA: ${ACME_CA:-https://acme-v02.api.letsencrypt.org/directory}
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy_data:/data

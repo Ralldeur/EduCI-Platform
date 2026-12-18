@@ -11,10 +11,15 @@
 - [ ] Vérifier que `scripts/bootstrap-server.sh`, `scripts/harden-ssh.sh`, `scripts/deploy.sh` sont présents
 - [ ] Valider la syntaxe localement :
   ```bash
-  # Docker Compose (vérifie que les deux fichiers se mergent correctement)
-  DOMAIN=educi-platform.com ACME_STAGING=1 docker compose -f docker-compose.yml -f docker-compose.prod.yml config
-  # Caddyfile (via image Caddy)
-  docker run --rm -v "$(pwd)/Caddyfile:/etc/caddy/Caddyfile:ro" caddy:2.8-alpine caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
+  # Docker Compose (vérifie que les deux fichiers se mergent correctement).
+  # --no-interpolate : n'affiche pas les valeurs du .env dans le terminal.
+  # Vérifier dans la sortie que le service keycloak a bien ses 2 volumes
+  # (realm-prod.json + vault).
+  docker compose -f docker-compose.yml -f docker-compose.prod.yml config --no-interpolate
+  # Caddyfile (via image Caddy ; DOMAIN/ACME_EMAIL requis pour que les adresses soient valides)
+  docker run --rm -e DOMAIN=educi-platform.com -e ACME_EMAIL=contact@educi-platform.com \
+    -v "$(pwd)/Caddyfile:/etc/caddy/Caddyfile:ro" caddy:2.8-alpine \
+    caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
   # Scripts shell
   shellcheck scripts/bootstrap-server.sh scripts/harden-ssh.sh scripts/deploy.sh
   ```
@@ -117,8 +122,8 @@ cp keycloak/realm-prod.json keycloak/realm-export.json
 Sur le serveur (`/opt/educi`) :
 
 ```bash
-# Variables : DOMAIN + ACME_STAGING=1
-ACME_STAGING=1 DOMAIN=educi-platform.com \
+# Variables : DOMAIN + ACME_EMAIL (dans .env) + ACME_CA pointant sur le staging
+ACME_CA=https://acme-staging-v02.api.letsencrypt.org/directory DOMAIN=educi-platform.com \
 docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d
 ```
 
@@ -144,7 +149,8 @@ docker compose -f docker-compose.yml -f docker-compose.prod.yml stop caddy
 docker volume rm educi_caddy_data
 # (le nom exact peut varier : docker volume ls | grep caddy_data)
 
-# 2. Relancer SANS ACME_STAGING (production)
+# 2. Relancer SANS ACME_CA (défaut = Let's Encrypt production ;
+#    retirer ACME_CA du .env s'il y a été mis pour le staging)
 DOMAIN=educi-platform.com \
 docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d
 ```
