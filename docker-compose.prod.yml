@@ -84,6 +84,9 @@ services:
       # envoyés par Caddy pour générer des liens HTTPS corrects (issuer, emails, redirections).
       KC_HTTP_ENABLED: "true"
       KC_PROXY_HEADERS: "xforwarded"
+      # Compte admin du realm "master" : obligatoire en prod (le défaut "admin"
+      # de docker-compose.yml est trivial et public).
+      KEYCLOAK_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:?KEYCLOAK_ADMIN_PASSWORD est requis en production}
     # RETIRER le port 8080 publié publiquement (Compose v2.20+ : !reset remplace la liste)
     ports: !reset []
     # NOTE : le port 8080 reste accessible DANS le réseau docker (keycloak:8080)
@@ -141,6 +144,8 @@ services:
     environment:
       # URL publique du frontend (NextAuth, cookies, redirections)
       NEXTAUTH_URL: https://${DOMAIN}
+      # Obligatoire en prod : sans secret, NextAuth refuse de chiffrer les sessions.
+      NEXTAUTH_SECRET: ${NEXTAUTH_SECRET:?NEXTAUTH_SECRET est requis en production}
       # Issuer PUBLIC pour le navigateur (redirection login, validation 'iss')
       KEYCLOAK_ISSUER: https://auth.${DOMAIN}/realms/educi
       # Issuer INTERNE pour appels serveur-à-serveur (token exchange, userinfo, JWKS)
