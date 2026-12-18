@@ -29,6 +29,7 @@ services:
     environment:
       DOMAIN: ${DOMAIN}
       ACME_STAGING: ${ACME_STAGING:-0}
+      ACME_EMAIL: ${ACME_EMAIL:-admin@example.com}
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy_data:/data
@@ -44,15 +45,19 @@ services:
     # "start" (prod) au lieu de "start-dev" : cache activé, pas de rechargement à chaud.
     # Le realm est importé au 1er démarrage (volume vierge sur ce serveur) ;
     # --import-realm est un no-op silencieux sur les démarrages suivants.
+    # Keycloak 24 : hostname SPI (KC_HOSTNAME, KC_HOSTNAME_STRICT, KC_HOSTNAME_STRICT_BACKCHANNEL)
+    # KC_HOSTNAME_URL / KC_HOSTNAME_ADMIN_URL sont ignorés en 24 (ancien système).
     command: ["start", "--vault=file", "--import-realm", "--vault-dir=/opt/keycloak/vault"]
     environment:
       # Hostname public pour Keycloak (sous-domaine auth.DOMAIN)
       # KC_HOSTNAME_STRICT: "true" empêche le poisonnage via Host header.
       KC_HOSTNAME: auth.${DOMAIN}
-      KC_HOSTNAME_URL: https://auth.${DOMAIN}
-      KC_HOSTNAME_ADMIN_URL: https://auth.${DOMAIN}
       KC_HOSTNAME_STRICT: "true"
       KC_HOSTNAME_STRICT_BACKCHANNEL: "true"
+      # Keycloak 24 : ancien système (KC_HOSTNAME_URL, KC_HOSTNAME_ADMIN_URL) ignoré.
+      # On les unset explicitement pour éviter toute ambiguïté.
+      KC_HOSTNAME_URL: ""
+      KC_HOSTNAME_ADMIN_URL: ""
       # HTTPS terminé par Caddy en amont → Keycloak reçoit du HTTP interne.
       # KC_PROXY_HEADERS=xforwarded (Keycloak 24+) : fait confiance à X-Forwarded-Proto/Host
       # envoyés par Caddy pour générer des liens HTTPS corrects (issuer, emails, redirections).
@@ -62,6 +67,10 @@ services:
     ports: !reset []
     # NOTE : le port 8080 reste accessible DANS le réseau docker (keycloak:8080)
     # pour les appels serveur-à-serveur (gateway, frontend interne, keycloak-fix-roles).
+    # Realm de production (sans comptes demo) : override du volume realm-export.json
+    volumes: !reset
+      - ./keycloak/realm-prod.json:/opt/keycloak/data/import/realm-export.json:ro
+      - ./keycloak/vault:/opt/keycloak/vault:ro
 
   # ---------- BACKEND MICROSERVICES ----------
   gateway:
@@ -122,16 +131,17 @@ volumes:
 #
 # Passage en production (certificats réels) — APRÈS validation :
 #   # 1. Vérifier que tout fonctionne avec staging
-#   # 2. Supprimer volumes caddy_data/caddy_config pour forcer nouveaux certs
-#   docker compose -f docker-compose.yml -f docker-compose.prod.yml down -v
-#   # (ou juste: docker volume rm educi_caddy_data educi_caddy_config)
+#   # 2. Arrêter caddy, puis supprimer SEULEMENT son volume de données
+#   docker compose -f docker-compose.yml -f docker-compose.prod.yml stop caddy
+#   docker volume rm educi_caddy_data
+#   # (le nom exact peut varier : docker volume ls | grep caddy_data)
 #   DOMAIN=educi-platform.com \
 #   docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d
 #
 # HSTS (Strict-Transport-Security) : NE PAS ACTIVER au premier lancement.
 # Après validation certificats réels + DNS, ajouter dans Caddyfile :
 #   header {
-#     Strict-Transport-Security "max-age=31536000; includeSubDomains; preload"
+#     Strict-Transport-Security "max-age=300"
 #   }
-# Commencer avec max-age court (ex. 300s) puis augmenter.
+# Commencer avec max-age=300 (5 min), puis augmenter progressivement.
 # ============================================================================
