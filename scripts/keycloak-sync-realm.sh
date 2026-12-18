@@ -10,6 +10,10 @@
 # Changements appliqués (mêmes valeurs que dans les fichiers de realm) :
 #   I17 - ROLE_STUDENT dans le rôle composite par défaut (default-roles-educi) :
 #         tout compte créé par l'inscription reçoit ROLE_STUDENT.
+#   I9  - client educi-frontend : PKCE obligatoire (S256). En prod
+#         (REALM_PROFILE=prod) : directAccessGrantsEnabled=false (plus de
+#         mot de passe envoyé directement au endpoint token). En dev, ROPC
+#         reste actif : le conteneur bootstrap en dépend.
 #
 # Avant toute écriture, le script LISTE (noms seulement) les comptes qui
 # n'ont aucun rôle ROLE_* — il ne les modifie pas. Ceux qui portent déjà
@@ -92,5 +96,23 @@ else
   log "I17 🔧 ROLE_STUDENT ajouté à $DEFAULT_ROLE_NAME."
 fi
 
+# --- 2. I9 : PKCE S256 (+ ROPC coupé en prod) sur educi-frontend ------------
+CLIENT=$(api GET "/clients?clientId=$FRONTEND_CLIENT" | jq -c '.[0] // empty')
+[ -n "$CLIENT" ] || { log "❌ client $FRONTEND_CLIENT introuvable"; exit 1; }
+CID=$(echo "$CLIENT" | jq -r '.id')
+DESIRED=$(echo "$CLIENT" | jq -c --arg p "$PROFILE" '
+  del(.protocolMappers)
+  | .attributes["pkce.code.challenge.method"] = "S256"
+  | if $p == "prod" then .directAccessGrantsEnabled = false else . end')
+CURRENT=$(echo "$CLIENT" | jq -c 'del(.protocolMappers)')
+if [ "$(echo "$CURRENT" | jq -S .)" = "$(echo "$DESIRED" | jq -S .)" ]; then
+  log "I9  ✅ $FRONTEND_CLIENT déjà conforme."
+else
+  api PUT "/clients/$CID" "$DESIRED" >/dev/null || exit 1
+  log "I9  🔧 $FRONTEND_CLIENT mis à jour."
+fi
+
 # --- 4. État final -----------------------------------------------------------
 log "état I17 : ROLE_STUDENT dans $DEFAULT_ROLE_NAME = $(api GET "/roles-by-id/$DEFAULT_ROLE_ID/composites/realm" | jq 'any(.[]; .name == "ROLE_STUDENT")')"
+FINAL=$(api GET "/clients/$CID")
+log "état I9  : pkce=$(echo "$FINAL" | jq -r '.attributes["pkce.code.challenge.method"] // "aucun"'), directAccessGrants=$(echo "$FINAL" | jq -r '.directAccessGrantsEnabled')"

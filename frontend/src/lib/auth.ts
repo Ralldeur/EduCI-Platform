@@ -122,6 +122,11 @@ export const authOptions: NextAuthOptions = {
       token: `${KEYCLOAK_INTERNAL_ISSUER}/protocol/openid-connect/token`,
       userinfo: `${KEYCLOAK_INTERNAL_ISSUER}/protocol/openid-connect/userinfo`,
       jwks_endpoint: `${KEYCLOAK_INTERNAL_ISSUER}/protocol/openid-connect/certs`,
+      // PKCE (S256) + state : déjà le défaut du provider Keycloak de
+      // next-auth 4, rendu explicite car le client educi-frontend EXIGE
+      // désormais PKCE S256 (attribut pkce.code.challenge.method, I9) — sans
+      // code_challenge, Keycloak refuserait toute connexion.
+      checks: ["pkce", "state"],
     }),
   ],
   session: {
