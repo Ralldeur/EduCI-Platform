@@ -2,6 +2,7 @@ import "dotenv/config";
 import crypto from "node:crypto";
 import express from "express";
 import { pool, initSchema } from "./db.js";
+import { loadRecentHistory } from "./history.js";
 import { searchRag } from "./ragClient.js";
 import { buildSystemPrompt, docTypeForMode } from "./promptBuilder.js";
 import { streamAIResponse, generateJSON } from "./groqClient.js";
@@ -279,15 +280,8 @@ app.post("/chat", async (req, res) => {
     return res.status(404).json({ error: "Conversation introuvable" });
   }
 
-  // 2. Charger les 20 derniers messages pour l'historique
-  const historyResult = await pool.query(
-    `SELECT role, content FROM chat_messages
-     WHERE conversation_id = $1
-     ORDER BY created_at ASC
-     LIMIT 20`,
-    [conversationId]
-  );
-  const history = historyResult.rows;
+  // 2. Charger les 20 derniers messages pour l'historique (voir history.js)
+  const history = await loadRecentHistory(pool, conversationId);
 
   // 3. RAG : chercher du contexte pertinent, avec docType dérivé du mode
   //    (voir promptBuilder.js — jamais de mélange cours/exercices). Sans
