@@ -14,6 +14,8 @@
 #         (REALM_PROFILE=prod) : directAccessGrantsEnabled=false (plus de
 #         mot de passe envoyé directement au endpoint token). En dev, ROPC
 #         reste actif : le conteneur bootstrap en dépend.
+#   I7  - client educi-frontend : mapper d'audience "educi-backend" dans
+#         l'access token (vérifié par gateway/src/auth.js).
 #
 # Avant toute écriture, le script LISTE (noms seulement) les comptes qui
 # n'ont aucun rôle ROLE_* — il ne les modifie pas. Ceux qui portent déjà
@@ -112,7 +114,19 @@ else
   log "I9  🔧 $FRONTEND_CLIENT mis à jour."
 fi
 
+# --- 3. I7 : mapper d'audience educi-backend --------------------------------
+if api GET "/clients/$CID/protocol-mappers/models" | jq -e --arg n "$AUDIENCE_MAPPER" 'any(.[]; .name == $n)' >/dev/null; then
+  log "I7  ✅ mapper $AUDIENCE_MAPPER déjà présent."
+else
+  api POST "/clients/$CID/protocol-mappers/models" "$(jq -nc --arg n "$AUDIENCE_MAPPER" --arg a "$AUDIENCE_CLIENT" '{
+    name: $n, protocol: "openid-connect", protocolMapper: "oidc-audience-mapper", consentRequired: false,
+    config: {"included.client.audience": $a, "id.token.claim": "false", "access.token.claim": "true",
+             "introspection.token.claim": "true"}}')" >/dev/null || exit 1
+  log "I7  🔧 mapper $AUDIENCE_MAPPER ajouté."
+fi
+
 # --- 4. État final -----------------------------------------------------------
 log "état I17 : ROLE_STUDENT dans $DEFAULT_ROLE_NAME = $(api GET "/roles-by-id/$DEFAULT_ROLE_ID/composites/realm" | jq 'any(.[]; .name == "ROLE_STUDENT")')"
 FINAL=$(api GET "/clients/$CID")
 log "état I9  : pkce=$(echo "$FINAL" | jq -r '.attributes["pkce.code.challenge.method"] // "aucun"'), directAccessGrants=$(echo "$FINAL" | jq -r '.directAccessGrantsEnabled')"
+log "état I7  : audience=$(api GET "/clients/$CID/protocol-mappers/models" | jq -r --arg n "$AUDIENCE_MAPPER" '[.[] | select(.name == $n) | .config["included.client.audience"]] | first // "aucune"')"
