@@ -60,6 +60,20 @@ https://{$DOMAIN} {
 
 # ---------- KEYCLOAK (sous-domaine auth.DOMAIN) ----------
 https://auth.{$DOMAIN} {
+    # Console d'administration Keycloak (/admin) et realm "master" : jamais
+    # exposés publiquement. 404 pour toute IP autre que ADMIN_ALLOWED_IP
+    # (une IP ou un CIDR). ADMIN_ALLOWED_IP vide => docker-compose.prod.yml
+    # injecte 192.0.2.0/32 (TEST-NET-1, adresse documentaire jamais routée)
+    # => tout est bloqué. Le frontend et keycloak-fix-roles appellent l'API
+    # Admin par le réseau docker (http://keycloak:8080), pas par ce site.
+    # remote_ip = IP de la connexion TCP : à revoir si un CDN/proxy est un
+    # jour placé devant Caddy.
+    @keycloak_admin {
+        path /admin /admin/* /realms/master /realms/master/*
+        not remote_ip {$ADMIN_ALLOWED_IP:192.0.2.0/32}
+    }
+    respond @keycloak_admin 404
+
     # Proxy vers Keycloak (port 8080 interne)
     reverse_proxy keycloak:8080 {
         # Pour WebSocket / SSE si utilisé par Keycloak

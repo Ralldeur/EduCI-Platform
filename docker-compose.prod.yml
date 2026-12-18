@@ -38,6 +38,10 @@ services:
       # Obligatoire : Let's Encrypt refuse les contacts en example.com, il n'y a
       # donc volontairement plus de valeur par défaut.
       ACME_EMAIL: ${ACME_EMAIL:?ACME_EMAIL est requis (adresse de contact Let's Encrypt)}
+      # Seule IP (ou CIDR) autorisée à joindre /admin et /realms/master sur
+      # auth.DOMAIN (voir Caddyfile). Vide ou absente => 192.0.2.0/32 (adresse
+      # documentaire jamais routée) => console admin bloquée pour tout le monde.
+      ADMIN_ALLOWED_IP: ${ADMIN_ALLOWED_IP:-192.0.2.0/32}
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy_data:/data

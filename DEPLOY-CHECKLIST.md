@@ -139,6 +139,9 @@ docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d
 - [ ] Test frontend : `curl -k https://educi-platform.com` → HTML retourné (200)
 - [ ] Test Keycloak : `curl -k https://auth.educi-platform.com/realms/educi` → JSON issuer (200)
 - [ ] Navigateur : accepter le certificat auto-signé (staging) et vérifier l'affichage
+- [ ] Console admin bloquée : `curl -k -o /dev/null -w '%{http_code}' https://auth.educi-platform.com/admin/` → `404`
+      depuis une IP autre que `ADMIN_ALLOWED_IP` (même test pour `/realms/master/`). Pour administrer :
+      définir `ADMIN_ALLOWED_IP=<ton IP publique>` dans `.env` puis `up -d caddy`, et la retirer ensuite
 
 ---
 
@@ -245,6 +248,10 @@ sudo bash scripts/harden-ssh.sh
 1. S'inscrire normalement via l'UI : `https://educi-platform.com/register`
 2. Vérifier l'email (lien reçu sur la boîte mail)
 3. Se connecter à la console Keycloak : `https://auth.educi-platform.com/admin`
+   - La console renvoie 404 par défaut (Caddyfile) : mettre d'abord
+     `ADMIN_ALLOWED_IP=<ton IP publique>` dans `.env`, puis
+     `docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d caddy` ;
+     la retirer (et relancer caddy) une fois l'opération terminée
    - Identifiants : `KEYCLOAK_ADMIN` / `KEYCLOAK_ADMIN_PASSWORD` (du .env)
 4. Dans le realm `educi` → Users → sélectionner l'utilisateur créé
 5. Role mapping → Assign role → `ROLE_ADMIN`
