@@ -1,6 +1,7 @@
 import "dotenv/config";
 import express from "express";
 import { pool, initSchema } from "./db.js";
+import { asyncHandler, errorHandler } from "./asyncHandler.js";
 
 const app = express();
 const PORT = process.env.PORT || 8081;
@@ -23,7 +24,7 @@ function identity(req) {
 
 // Appelé par le frontend juste après un login Keycloak réussi, pour créer
 // ou mettre à jour le profil applicatif (niveau, série BAC).
-app.post("/profile/sync", async (req, res) => {
+app.post("/profile/sync", asyncHandler(async (req, res) => {
   const { userId, email } = identity(req);
   if (!userId) return res.status(401).json({ error: "Non authentifié" });
 
@@ -43,10 +44,10 @@ app.post("/profile/sync", async (req, res) => {
   );
 
   res.json(result.rows[0]);
-});
+}));
 
 // Un élève ne peut lire que son propre profil ; un admin peut tout lire.
-app.get("/profile/:userId", async (req, res) => {
+app.get("/profile/:userId", asyncHandler(async (req, res) => {
   const { userId, roles } = identity(req);
   const isAdmin = roles.includes("ROLE_ADMIN");
 
@@ -65,7 +66,10 @@ app.get("/profile/:userId", async (req, res) => {
   }
 
   res.json(result.rows[0]);
-});
+}));
+
+// Doit rester APRÈS toutes les routes (voir asyncHandler.js).
+app.use(errorHandler);
 
 initSchema()
   .then(() => {

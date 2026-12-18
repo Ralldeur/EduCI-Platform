@@ -2,6 +2,7 @@ import "dotenv/config";
 import crypto from "node:crypto";
 import express from "express";
 import { pool, initSchema } from "./db.js";
+import { asyncHandler, errorHandler } from "./asyncHandler.js";
 import { loadRecentHistory } from "./history.js";
 import { searchRag } from "./ragClient.js";
 import { buildSystemPrompt, docTypeForMode } from "./promptBuilder.js";
@@ -74,7 +75,7 @@ function sendGroqError(res, err, context) {
 
 // --- Conversations ---------------------------------------------------
 
-app.post("/conversations", async (req, res) => {
+app.post("/conversations", asyncHandler(async (req, res) => {
   const { userId } = identity(req);
   if (!userId) return res.status(401).json({ error: "Non authentifié" });
 
@@ -89,12 +90,12 @@ app.post("/conversations", async (req, res) => {
   );
 
   res.status(201).json(result.rows[0]);
-});
+}));
 
 // Liste des conversations de l'utilisateur, plus récentes en premier
 // (pour la sidebar du frontend). Inclut le nombre de messages par
 // conversation, comme le faisait l'ancien monolithe (_count.messages).
-app.get("/conversations", async (req, res) => {
+app.get("/conversations", asyncHandler(async (req, res) => {
   const { userId } = identity(req);
   if (!userId) return res.status(401).json({ error: "Non authentifié" });
 
@@ -109,7 +110,7 @@ app.get("/conversations", async (req, res) => {
   );
 
   res.json(result.rows);
-});
+}));
 
 // Nombre de messages renvoyés par page (le plus récent d'abord). Une
 // conversation peut accumuler plusieurs milliers de messages ; en charger
@@ -170,7 +171,7 @@ function parseBeforeParam(req) {
 // Détail d'une conversation avec une page de son historique de messages
 // (les plus récents par défaut — voir fetchMessagesPage ci-dessus) pour
 // afficher le fil de discussion quand on clique dessus dans la sidebar.
-app.get("/conversations/:id", async (req, res) => {
+app.get("/conversations/:id", asyncHandler(async (req, res) => {
   const { userId } = identity(req);
   if (!userId) return res.status(401).json({ error: "Non authentifié" });
 
@@ -186,12 +187,12 @@ app.get("/conversations/:id", async (req, res) => {
   const { messages, hasMore, total } = await fetchMessagesPage(req.params.id, parseBeforeParam(req));
 
   res.json({ ...conversation, messages, hasMore, totalMessages: total });
-});
+}));
 
 // Mise à jour partielle d'une conversation (utilisé par ModeSelector côté
 // frontend quand l'élève change la matière/le niveau/la série/le mode en
 // cours de discussion).
-app.patch("/conversations/:id", async (req, res) => {
+app.patch("/conversations/:id", asyncHandler(async (req, res) => {
   const { userId } = identity(req);
   if (!userId) return res.status(401).json({ error: "Non authentifié" });
 
@@ -225,12 +226,12 @@ app.patch("/conversations/:id", async (req, res) => {
   }
 
   res.json(result.rows[0]);
-});
+}));
 
 // Suppression d'une conversation (et de ses messages, via ON DELETE CASCADE
 // sur chat_messages.conversation_id — voir db.js). Réservée au propriétaire
 // de la conversation, comme GET/PATCH ci-dessus.
-app.delete("/conversations/:id", async (req, res) => {
+app.delete("/conversations/:id", asyncHandler(async (req, res) => {
   const { userId } = identity(req);
   if (!userId) return res.status(401).json({ error: "Non authentifié" });
 
@@ -244,11 +245,11 @@ app.delete("/conversations/:id", async (req, res) => {
   }
 
   res.status(204).end();
-});
+}));
 
 // --- Chat --------------------------------------------------------------
 
-app.post("/chat", async (req, res) => {
+app.post("/chat", asyncHandler(async (req, res) => {
   const { userId, firstName } = identity(req);
   if (!userId) return res.status(401).json({ error: "Non authentifié" });
 
@@ -393,7 +394,7 @@ app.post("/chat", async (req, res) => {
     console.error("[chat-service] erreur pendant le stream:", err);
     res.end();
   }
-});
+}));
 
 // --- Exercices ---------------------------------------------------------
 // Génération/correction ponctuelle, sans lien avec une conversation ni
@@ -426,7 +427,7 @@ function hasVisibleSelfCorrection(exercises) {
   );
 }
 
-app.post("/exercises/generate", async (req, res) => {
+app.post("/exercises/generate", asyncHandler(async (req, res) => {
   const { userId } = identity(req);
   if (!userId) return res.status(401).json({ error: "Non authentifié" });
 
@@ -859,9 +860,9 @@ Réponds en JSON avec le format suivant :
     console.error("[chat-service] réponse IA non-JSON pour exercises/generate:", raw);
     res.status(502).json({ error: "Réponse invalide de l'IA" });
   }
-});
+}));
 
-app.post("/exercises/correct", async (req, res) => {
+app.post("/exercises/correct", asyncHandler(async (req, res) => {
   const { userId } = identity(req);
   if (!userId) return res.status(401).json({ error: "Non authentifié" });
 
@@ -999,7 +1000,7 @@ Réponds en JSON avec le format :
     console.error("[chat-service] réponse IA non-JSON pour exercises/correct:", raw);
     res.status(502).json({ error: "Réponse invalide de l'IA" });
   }
-});
+}));
 
 // --- Admin --------------------------------------------------------------
 // /admin/stats et /admin/conversations* donnent accès à des données
@@ -1017,7 +1018,7 @@ function isAdmin(req) {
   return roles.includes("ROLE_ADMIN");
 }
 
-app.get("/admin/stats", async (req, res) => {
+app.get("/admin/stats", asyncHandler(async (req, res) => {
   if (!isAdmin(req)) {
     return res.status(403).json({ error: "Accès réservé aux administrateurs" });
   }
@@ -1031,13 +1032,13 @@ app.get("/admin/stats", async (req, res) => {
     totalConversations: conversations.rows[0].count,
     totalMessages: messages.rows[0].count,
   });
-});
+}));
 
 // Liste des conversations d'un utilisateur donné, pour l'écran admin de
 // consultation en lecture seule (/admin/users/:userId/conversations). Même
 // requête que GET /conversations, mais filtrée par un userId arbitraire
 // passé en query plutôt que par l'identité de l'appelant.
-app.get("/admin/conversations", async (req, res) => {
+app.get("/admin/conversations", asyncHandler(async (req, res) => {
   if (!isAdmin(req)) {
     return res.status(403).json({ error: "Accès réservé aux administrateurs" });
   }
@@ -1058,7 +1059,7 @@ app.get("/admin/conversations", async (req, res) => {
   );
 
   res.json(result.rows);
-});
+}));
 
 // Détail en lecture seule d'une conversation appartenant à N'IMPORTE QUEL
 // utilisateur (contrairement à GET /conversations/:id qui exige
@@ -1067,7 +1068,7 @@ app.get("/admin/conversations", async (req, res) => {
 // suppression des conversations d'un autre utilisateur (voir consigne
 // produit) — seules ses propres conversations restent modifiables/
 // supprimables via les routes existantes.
-app.get("/admin/conversations/:id", async (req, res) => {
+app.get("/admin/conversations/:id", asyncHandler(async (req, res) => {
   if (!isAdmin(req)) {
     return res.status(403).json({ error: "Accès réservé aux administrateurs" });
   }
@@ -1084,7 +1085,10 @@ app.get("/admin/conversations/:id", async (req, res) => {
   const { messages, hasMore, total } = await fetchMessagesPage(req.params.id, parseBeforeParam(req));
 
   res.json({ ...conversation, messages, hasMore, totalMessages: total });
-});
+}));
+
+// Doit rester APRÈS toutes les routes (voir asyncHandler.js).
+app.use(errorHandler);
 
 initSchema()
   .then(() => {
