@@ -57,8 +57,10 @@ services:
     # "start" (prod) au lieu de "start-dev" : cache activé, pas de rechargement à chaud.
     # Le realm est importé au 1er démarrage (volume vierge sur ce serveur) ;
     # --import-realm est un no-op silencieux sur les démarrages suivants.
-    # Keycloak 24 : hostname SPI (KC_HOSTNAME, KC_HOSTNAME_STRICT, KC_HOSTNAME_STRICT_BACKCHANNEL)
-    # KC_HOSTNAME_URL / KC_HOSTNAME_ADMIN_URL sont ignorés en 24 (ancien système).
+    # Keycloak 24 utilise ENCORE le système de hostname v1 (le v2 n'est le défaut
+    # qu'à partir de Keycloak 25) : KC_HOSTNAME_URL / KC_HOSTNAME_ADMIN_URL y sont
+    # donc les options actives, pas des options ignorées. À revoir en cas de
+    # montée de version (v2 : KC_HOSTNAME=https://auth.DOMAIN, KC_HOSTNAME_ADMIN).
     command: ["start", "--vault=file", "--import-realm", "--vault-dir=/opt/keycloak/vault"]
     environment:
       # Lu par Keycloak à l'import du realm : keycloak/realm-prod.json référence
@@ -66,15 +68,17 @@ services:
       # ces placeholders par les variables d'environnement du conteneur au moment
       # de --import-realm. Sans cette variable, le placeholder resterait tel quel.
       DOMAIN: ${DOMAIN:?DOMAIN est requis (ex. educi-platform.com)}
-      # Hostname public pour Keycloak (sous-domaine auth.DOMAIN)
+      # URL publique complète (schéma + hôte + port implicite 443) — hostname v1.
+      # Contrairement à KC_HOSTNAME (hôte seul), elle fige aussi le schéma et le
+      # port : l'"iss" des tokens vaut https://auth.DOMAIN/realms/educi même
+      # quand le frontend les obtient en interne via http://keycloak:8080
+      # (sinon risque d'iss en http ou :8080, rejeté par le gateway).
+      # Remplace les valeurs dev (http://keycloak.local:8080) de docker-compose.yml.
+      KC_HOSTNAME_URL: https://auth.${DOMAIN}
+      KC_HOSTNAME_ADMIN_URL: https://auth.${DOMAIN}
       # KC_HOSTNAME_STRICT: "true" empêche le poisonnage via Host header.
-      KC_HOSTNAME: auth.${DOMAIN}
       KC_HOSTNAME_STRICT: "true"
       KC_HOSTNAME_STRICT_BACKCHANNEL: "true"
-      # Keycloak 24 : ancien système (KC_HOSTNAME_URL, KC_HOSTNAME_ADMIN_URL) ignoré.
-      # On les unset explicitement pour éviter toute ambiguïté.
-      KC_HOSTNAME_URL: ""
-      KC_HOSTNAME_ADMIN_URL: ""
       # HTTPS terminé par Caddy en amont → Keycloak reçoit du HTTP interne.
       # KC_PROXY_HEADERS=xforwarded (Keycloak 24+) : fait confiance à X-Forwarded-Proto/Host
       # envoyés par Caddy pour générer des liens HTTPS corrects (issuer, emails, redirections).

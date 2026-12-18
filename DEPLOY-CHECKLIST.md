@@ -138,6 +138,8 @@ docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d
 - [ ] `docker logs educi-caddy` : "Obtained certificate" (staging) pour les deux domaines
 - [ ] Test frontend : `curl -k https://educi-platform.com` → HTML retourné (200)
 - [ ] Test Keycloak : `curl -k https://auth.educi-platform.com/realms/educi` → JSON issuer (200)
+- [ ] Issuer : le JSON ci-dessus contient `"issuer":"https://auth.educi-platform.com/realms/educi"` (sans `:8080`, en `https`) —
+      sinon le gateway rejettera tous les tokens (voir `KC_HOSTNAME_URL` dans docker-compose.prod.yml)
 - [ ] Navigateur : accepter le certificat auto-signé (staging) et vérifier l'affichage
 - [ ] Console admin bloquée : `curl -k -o /dev/null -w '%{http_code}' https://auth.educi-platform.com/admin/` → `404`
       depuis une IP autre que `ADMIN_ALLOWED_IP` (même test pour `/realms/master/`). Pour administrer :
