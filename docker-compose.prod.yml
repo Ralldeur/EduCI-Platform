@@ -3,60 +3,135 @@
 ##   docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d
 ##
 ## Ne contient QUE les différences avec docker-compose.yml (dev local) :
-##   - Keycloak en mode "start" (prod) au lieu de "start-dev", hostname
-##     strict pointé sur l'IP publique du serveur au lieu de keycloak.local.
-##   - KEYCLOAK_ISSUER (gateway/auth-service/chat-service/frontend) aligné
-##     sur ce même hostname — doit correspondre exactement à l'"iss" des
-##     tokens émis par Keycloak, sinon la validation JWT échoue partout.
-##   - NEXTAUTH_URL sur l'IP publique.
+##   - Caddy en reverse proxy (ports 80/443 publiés, Let's Encrypt auto)
+##   - Keycloak en mode "start" (prod), hostname strict = auth.DOMAIN
+##   - HTTPS interne uniquement derrière Caddy (KC_HTTP_ENABLED + KC_PROXY_HEADERS=xforwarded)
+##   - Frontend & Keycloak NON exposés directement (ports 3000/8080 retirés via !reset)
+##   - KEYCLOAK_ISSUER public (https://auth.DOMAIN) pour validation 'iss' ;
+##     KEYCLOAK_JWKS interne (http://keycloak:8080) pour clés JWKS
+##   - NEXTAUTH_URL=https://DOMAIN, KEYCLOAK_ISSUER=https://auth.DOMAIN/realms/educi
+##   - DOMAIN variable (ex. educi-platform.com) ; ACME_STAGING=1 pour tests initiaux
 ##
-## PHASE TEMPORAIRE (pas de nom de domaine acheté pour l'instant) : tout
-## reste en HTTP simple (KC_HTTP_ENABLED), pas de TLS. Voir le README pour
-## les limites de sécurité de cette phase (accès restreint par pare-feu à
-## des IP spécifiques, pas de vrais comptes élèves). À remplacer par un
-## Caddyfile + domaine + KC_HOSTNAME=<domaine> dès qu'un nom de domaine est
-## disponible — chercher "IP_TEMPORAIRE" dans ce fichier pour tout ce qui
-## devra changer à ce moment-là.
+## Prérequis avant premier lancement :
+##   - DNS : A @ DOMAIN → IP serveur, A auth DOMAIN → IP serveur
+##   - Secrets dans /opt/educi/.env + /opt/educi/keycloak/vault/*
+##   - Pour staging Let's Encrypt : exporter ACME_STAGING=1 (désactive limite taux)
 ## ============================================================================
 
 services:
+  # ---------- REVERSE PROXY (Caddy) ----------
+  caddy:
+    image: caddy:2.8-alpine
+    container_name: educi-caddy
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      DOMAIN: ${DOMAIN}
+      ACME_STAGING: ${ACME_STAGING:-0}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      frontend: { condition: service_started }
+      keycloak: { condition: service_started }
+    restart: unless-stopped
+    networks: [educi-net]
+
+  # ---------- IDENTITY (Keycloak) ----------
   keycloak:
-    # "start" (prod) au lieu de "start-dev" : cache activé, pas de
-    # rechargement à chaud, bannière "development mode" retirée. Le realm
-    # est toujours importé au 1er démarrage (volume Postgres/Keycloak vierge
-    # sur ce serveur) ; --import-realm est un no-op silencieux sur les
-    # démarrages suivants (voir commentaire dans docker-compose.yml).
+    # "start" (prod) au lieu de "start-dev" : cache activé, pas de rechargement à chaud.
+    # Le realm est importé au 1er démarrage (volume vierge sur ce serveur) ;
+    # --import-realm est un no-op silencieux sur les démarrages suivants.
     command: ["start", "--vault=file", "--import-realm", "--vault-dir=/opt/keycloak/vault"]
     environment:
-      # IP_TEMPORAIRE : remplacer par https://<domaine> une fois le nom de
-      # domaine acheté et pointé (voir aussi gateway/auth-service/chat-service
-      # /frontend ci-dessous, qui doivent tous matcher exactement).
-      KC_HOSTNAME_URL: "http://<IP du serveur>:8080"
-      KC_HOSTNAME_ADMIN_URL: "http://<IP du serveur>:8080"
-      # "false" en dev (keycloak.local, pratique mais dangereux en prod : un
-      # Host header forgé peut empoisonner des liens/redirections) -> "true"
-      # ici, comme documenté dans docker-compose.yml.
+      # Hostname public pour Keycloak (sous-domaine auth.DOMAIN)
+      # KC_HOSTNAME_STRICT: "true" empêche le poisonnage via Host header.
+      KC_HOSTNAME: auth.${DOMAIN}
+      KC_HOSTNAME_URL: https://auth.${DOMAIN}
+      KC_HOSTNAME_ADMIN_URL: https://auth.${DOMAIN}
       KC_HOSTNAME_STRICT: "true"
       KC_HOSTNAME_STRICT_BACKCHANNEL: "true"
+      # HTTPS terminé par Caddy en amont → Keycloak reçoit du HTTP interne.
+      # KC_PROXY_HEADERS=xforwarded (Keycloak 24+) : fait confiance à X-Forwarded-Proto/Host
+      # envoyés par Caddy pour générer des liens HTTPS corrects (issuer, emails, redirections).
+      KC_HTTP_ENABLED: "true"
+      KC_PROXY_HEADERS: "xforwarded"
+    # RETIRER le port 8080 publié publiquement (Compose v2.20+ : !reset remplace la liste)
+    ports: !reset []
+    # NOTE : le port 8080 reste accessible DANS le réseau docker (keycloak:8080)
+    # pour les appels serveur-à-serveur (gateway, frontend interne, keycloak-fix-roles).
 
+  # ---------- BACKEND MICROSERVICES ----------
   gateway:
     environment:
-      # IP_TEMPORAIRE — utilisé uniquement pour la comparaison de chaîne
-      # avec le claim "iss" des tokens (la vérification JWKS elle-même passe
-      # par le nom de service docker interne "keycloak:8080", inchangé).
-      KEYCLOAK_ISSUER: http://<IP du serveur>:8080/realms/educi
+      # ISSUER PUBLIC pour validation du claim 'iss' des tokens (doit matcher exactement)
+      KEYCLOAK_ISSUER: https://auth.${DOMAIN}/realms/educi
+      # JWKS INTERNE pour récupérer les clés (évite hairpin NAT + dépendance au cert au démarrage)
+      KEYCLOAK_JWKS: http://keycloak:8080/realms/educi/protocol/openid-connect/certs
 
   auth-service:
     environment:
-      KEYCLOAK_ISSUER: http://<IP du serveur>:8080/realms/educi
+      KEYCLOAK_ISSUER: https://auth.${DOMAIN}/realms/educi
+      KEYCLOAK_JWKS: http://keycloak:8080/realms/educi/protocol/openid-connect/certs
 
   chat-service:
     environment:
-      KEYCLOAK_ISSUER: http://<IP du serveur>:8080/realms/educi
+      KEYCLOAK_ISSUER: https://auth.${DOMAIN}/realms/educi
+      KEYCLOAK_JWKS: http://keycloak:8080/realms/educi/protocol/openid-connect/certs
 
+  # ---------- FRONTEND ----------
   frontend:
+    # RETIRER le port 3000 publié publiquement (Compose v2.20+ : !reset remplace la liste)
+    ports: !reset []
     environment:
-      # IP_TEMPORAIRE (les 3 lignes ci-dessous)
-      NEXTAUTH_URL: http://<IP du serveur>:3000
-      KEYCLOAK_ISSUER: http://<IP du serveur>:8080/realms/educi
-      NEXT_PUBLIC_GATEWAY_URL: http://<IP du serveur>:8000
+      # URL publique du frontend (NextAuth, cookies, redirections)
+      NEXTAUTH_URL: https://${DOMAIN}
+      # Issuer PUBLIC pour le navigateur (redirection login, validation 'iss')
+      KEYCLOAK_ISSUER: https://auth.${DOMAIN}/realms/educi
+      # Issuer INTERNE pour appels serveur-à-serveur (token exchange, userinfo, JWKS)
+      KEYCLOAK_INTERNAL_ISSUER: http://keycloak:8080/realms/educi
+      # Gateway interne (toujours via nom de service docker, jamais via URL publique)
+      GATEWAY_URL: http://gateway:8000
+      # NEXT_PUBLIC_GATEWAY_URL : NON UTILISÉ en prod.
+      # Le navigateur n'appelle PAS le gateway directement (tout passe par Next.js serveur
+      # via GATEWAY_URL). Cette variable n'était utilisée qu'en dev local (localhost:8000).
+      # Au build Next.js (standalone), les NEXT_PUBLIC_* sont figées dans le bundle.
+      # Valeur neutre pour éviter confusion (non utilisée côté client).
+      NEXT_PUBLIC_GATEWAY_URL: https://${DOMAIN}
+      # extra_hosts keycloak.local : NON NÉCESSAIRE en prod (utilise keycloak:8080 interne).
+      # L'override Compose ne permet pas de supprimer un extra_hosts, mais il est inoffensif
+      # (résout vers host-gateway qui n'est pas utilisé car KEYCLOAK_INTERNAL_ISSUER pointe
+      # vers le nom de service docker "keycloak").
+
+volumes:
+  caddy_data:
+  caddy_config:
+
+# ============================================================================
+# NOTES D'UTILISATION
+# ============================================================================
+# Premier lancement (staging Let's Encrypt — évite les limites de taux) :
+#   ACME_STAGING=1 DOMAIN=educi-platform.com \
+#   docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d
+#
+# Vérifier les certificats staging (auto-signés par Let's Encrypt staging) :
+#   curl -k https://educi-platform.com   # frontend
+#   curl -k https://auth.educi-platform.com/realms/educi  # Keycloak issuer
+#
+# Passage en production (certificats réels) — APRÈS validation :
+#   # 1. Vérifier que tout fonctionne avec staging
+#   # 2. Supprimer volumes caddy_data/caddy_config pour forcer nouveaux certs
+#   docker compose -f docker-compose.yml -f docker-compose.prod.yml down -v
+#   # (ou juste: docker volume rm educi_caddy_data educi_caddy_config)
+#   DOMAIN=educi-platform.com \
+#   docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d
+#
+# HSTS (Strict-Transport-Security) : NE PAS ACTIVER au premier lancement.
+# Après validation certificats réels + DNS, ajouter dans Caddyfile :
+#   header {
+#     Strict-Transport-Security "max-age=31536000; includeSubDomains; preload"
+#   }
+# Commencer avec max-age court (ex. 300s) puis augmenter.
+# ============================================================================

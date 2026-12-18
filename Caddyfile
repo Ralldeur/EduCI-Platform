@@ -1,0 +1,87 @@
+# Caddyfile pour EduCI — reverse proxy avec Let's Encrypt automatique
+# Variables injectées via docker-compose.prod.yml (env: DOMAIN, ACME_STAGING)
+
+# Configuration globale
+{
+    # Email pour Let's Encrypt (requis, remplace par le tien)
+    email admin@${DOMAIN}
+
+    # Serveur ACME : staging pour tests (évite rate limits), prod pour réel
+    # ACME_STAGING=1 → https://acme-staging-v02.api.letsencrypt.org/directory
+    # ACME_STAGING=0 (défaut) → https://acme-v02.api.letsencrypt.org/directory
+    ${if env.ACME_STAGING == "1"}
+    acme_ca https://acme-staging-v02.api.letsencrypt.org/directory
+    ${end}
+}
+
+# ---------- FRONTEND (app principale) ----------
+https://${DOMAIN} {
+    # Proxy vers frontend Next.js (port 3000 interne)
+    reverse_proxy frontend:3000 {
+        # Pour le streaming SSE (/api/chat) : désactiver la mise en tampon
+        flush_interval -1
+
+        # Transmettre les en-têtes nécessaires
+        header_up Host {host}
+        header_up X-Real-IP {remote_host}
+        header_up X-Forwarded-For {remote_host}
+        header_up X-Forwarded-Proto {scheme}
+        header_up X-Forwarded-Host {host}
+
+        # Autoriser corps de requête ≥ 25 Mo (uploads photos/leçons)
+        max_request_body 25MB
+    }
+
+    # En-têtes de sécurité (base)
+    header {
+        X-Content-Type-Options "nosniff"
+        X-Frame-Options "DENY"
+        Referrer-Policy "strict-origin-when-cross-origin"
+        Permissions-Policy "camera=(), microphone=(), geolocation=()"
+
+        # HSTS : COMMENTÉ au premier lancement.
+        # Décommenter APRÈS validation certificats réels + DNS.
+        # Commencer avec max-age court (300s), puis augmenter.
+        # Strict-Transport-Security "max-age=31536000; includeSubDomains; preload"
+    }
+
+    # Logs d'accès (optionnel, utile pour debug)
+    log {
+        output stdout
+        format console
+    }
+}
+
+# ---------- KEYCLOAK (sous-domaine auth.DOMAIN) ----------
+https://auth.${DOMAIN} {
+    # Proxy vers Keycloak (port 8080 interne)
+    reverse_proxy keycloak:8080 {
+        # Pour WebSocket / SSE si utilisé par Keycloak
+        flush_interval -1
+
+        # Transmettre les en-têtes requis par KC_PROXY_HEADERS=xforwarded
+        header_up Host {host}
+        header_up X-Real-IP {remote_host}
+        header_up X-Forwarded-For {remote_host}
+        header_up X-Forwarded-Proto {scheme}
+        header_up X-Forwarded-Host {host}
+    }
+
+    # En-têtes de sécurité
+    header {
+        X-Content-Type-Options "nosniff"
+        X-Frame-Options "DENY"
+        Referrer-Policy "strict-origin-when-cross-origin"
+        Permissions-Policy "camera=(), microphone=(), geolocation=()"
+    }
+
+    # Logs
+    log {
+        output stdout
+        format console
+    }
+}
+
+# ---------- REDIRECTION HTTP → HTTPS (optionnel, géré auto par Caddy) ----------
+# Caddy redirige automatiquement HTTP → HTTPS pour les domaines ci-dessus
+# quand l'email est configuré. Pas de bloc :80 explicite nécessaire.

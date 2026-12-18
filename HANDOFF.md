@@ -576,3 +576,7 @@ prérequises **dans l'ordre** avant tout `docker compose up` :
 4. **Déployer avec Caddy et HTTPS dès le départ** — utiliser `docker-compose.prod.yml` modifié pour inclure Caddy en reverse proxy (termination TLS, Let's Encrypt automatique, redirection HTTP→HTTPS). Ne jamais exposer les ports 3000/8080 directement sans Caddy devant.
 
 L'ordre est important : le domaine doit exister pour que Caddy puisse obtenir un certificat Let's Encrypt valide au premier démarrage.
+
+> **Procédure complète documentée dans `DEPLOY-CHECKLIST.md`** — suivre cette checklist
+> étape par étape (DNS, bootstrap serveur, secrets, staging → prod, Brevo SPF/DKIM,
+> HSTS progressif, realm prod séparé). Ne pas improviser.

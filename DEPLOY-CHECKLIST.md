@@ -1,0 +1,243 @@
+# DEPLOY-CHECKLIST.md — Liste de contrôle pour redéployer EduCI en production
+
+> Ordre strict à suivre. Ne sautez aucune étape.
+
+---
+
+## 0. Préparation locale (cette machine)
+
+- [ ] Lire ce fichier en entier
+- [ ] Vérifier que `docker-compose.yml`, `docker-compose.prod.yml`, `Caddyfile` sont à jour
+- [ ] Vérifier que `scripts/bootstrap-server.sh`, `scripts/harden-ssh.sh`, `scripts/deploy.sh` sont présents
+- [ ] Valider la syntaxe localement :
+  ```bash
+  # Docker Compose (vérifie que les deux fichiers se mergent correctement)
+  DOMAIN=educi-platform.com ACME_STAGING=1 docker compose -f docker-compose.yml -f docker-compose.prod.yml config
+  # Caddyfile (via image Caddy)
+  docker run --rm -v "$(pwd)/Caddyfile:/etc/caddy/Caddyfile:ro" caddy:2.8-alpine caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
+  # Scripts shell
+  shellcheck scripts/bootstrap-server.sh scripts/harden-ssh.sh scripts/deploy.sh
+  ```
+
+---
+
+## 1. Acheter le domaine
+
+- [ ] Registrar : Namecheap / Cloudflare / Gandi / autre
+- [ ] Domaine choisi : `educi-platform.com` (ou autre, mettre à jour `DOMAIN` partout)
+- [ ] Payer / renouveler (annuel)
+
+---
+
+## 2. Créer les 2 enregistrements DNS
+
+| Type | Nom | Valeur | TTL | Notes |
+|------|-----|--------|-----|-------|
+| A | `@` (racine) | IP_PUBLIQUE_SERVEUR | 300 | Frontend → `https://educi-platform.com` |
+| A | `auth` | IP_PUBLIQUE_SERVEUR | 300 | Keycloak → `https://auth.educi-platform.com` |
+
+- [ ] Propagation DNS vérifiée (`dig +short educi-platform.com`, `dig +short auth.educi-platform.com`)
+- [ ] **Attendre la propagation** (quelques minutes à 1h selon TTL)
+
+---
+
+## 3. Louer le serveur
+
+- [ ] Fournisseur : Contabo / Hetzner / DigitalOcean / Scaleway / autre
+- [ ] OS : Ubuntu 22.04 ou 24.04 LTS (64-bit)
+- [ ] Spécs minimales : 2 vCPU, 4 Go RAM, 50 Go SSD
+- [ ] IP publique **statique** (pas d'IP flottante qui change)
+- [ ] Accès root SSH (clé ou mot de passe initial fourni par l'hébergeur)
+- [ ] Noter l'IP publique : `IP_PUBLIQUE_SERVEUR`
+
+---
+
+## 4. Bootstrap du serveur
+
+Sur le serveur (via SSH root) :
+
+```bash
+# 1. Cloner le repo
+cd /opt
+git clone https://github.com/Ralldeur/EduCI-Platform.git educi
+cd educi
+
+# 2. Lancer le bootstrap (installe Docker + ufw)
+sudo bash scripts/bootstrap-server.sh
+```
+
+- [ ] `bootstrap-server.sh` terminé sans erreur
+- [ ] `ufw status` montre : 22, 80, 443 autorisés ; tout le reste refusé
+- [ ] `docker --version` et `docker compose version` OK
+
+---
+
+## 5. Restaurer les secrets depuis Bitwarden
+
+Sur le serveur (`/opt/educi`) :
+
+```bash
+# 1. Fichier .env (depuis .env.prod.example + valeurs Bitwarden)
+cp .env.prod.example .env
+# Éditer .env avec les VRAIES valeurs (nano/vim)
+nano .env
+
+# 2. Vault Keycloak (2 fichiers, depuis Bitwarden)
+mkdir -p keycloak/vault
+# educi_smtppassword = mot de passe SMTP Brevo (xsmtpsib-...)
+echo -n "VALEUR_REELLE_DEPUIS_BITWARDEN" > keycloak/vault/educi_smtppassword
+# educi_adminclientsecret = secret client educi-admin-service
+echo -n "VALEUR_REELLE_DEPUIS_BITWARDEN" > keycloak/vault/educi_adminclientsecret
+
+# 3. Vérifier : pas de retour à la ligne final
+wc -c keycloak/vault/educi_smtppassword
+wc -c keycloak/vault/educi_adminclientsecret
+# Si wc -c > longueur attendue → truncate -s -1 keycloak/vault/<fichier>
+
+# 4. Permissions (Keycloak tourne en non-root dans le conteneur)
+chmod 644 keycloak/vault/*
+```
+
+- [ ] `.env` rempli avec toutes les valeurs (pas de `REMPLIR_DEPUIS_BITWARDEN` restant)
+- [ ] `keycloak/vault/educi_smtppassword` et `educi_adminclientsecret` présents, sans `\n` final
+- [ ] `chmod 644` appliqué sur les deux fichiers vault
+
+---
+
+## 6. Premier lancement — Staging Let's Encrypt
+
+> Utilise l'ACME staging (certificats non fiables, mais **pas de rate limit**).
+> Permet de valider toute la chaîne sans risquer d'être bloqué par Let's Encrypt.
+
+Sur le serveur (`/opt/educi`) :
+
+```bash
+# Variables : DOMAIN + ACME_STAGING=1
+ACME_STAGING=1 DOMAIN=educi-platform.com \
+docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d
+```
+
+- [ ] `docker compose ps` : tous les services `Up` / `healthy`
+- [ ] `docker logs educi-caddy` : "Obtained certificate" (staging) pour les deux domaines
+- [ ] Test frontend : `curl -k https://educi-platform.com` → HTML retourné (200)
+- [ ] Test Keycloak : `curl -k https://auth.educi-platform.com/realms/educi` → JSON issuer (200)
+- [ ] Navigateur : accepter le certificat auto-signé (staging) et vérifier l'affichage
+
+---
+
+## 7. Passage en production (certificats réels)
+
+> **SEULEMENT après validation complète en staging.**
+
+Sur le serveur :
+
+```bash
+# 1. Arrêter + supprimer volumes Caddy (force nouveaux certificats)
+docker compose -f docker-compose.yml -f docker-compose.prod.yml down -v
+# ou ciblé : docker volume rm educi_caddy_data educi_caddy_config
+
+# 2. Relancer SANS ACME_STAGING (production)
+DOMAIN=educi-platform.com \
+docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d
+```
+
+- [ ] `docker logs educi-caddy` : "Obtained certificate" (production Let's Encrypt)
+- [ ] `curl -I https://educi-platform.com` → `200 OK`, certificat valide (pas d'avertissement navigateur)
+- [ ] `curl -I https://auth.educi-platform.com/realms/educi` → `200 OK`, certificat valide
+- [ ] Navigateur : **pas d'avertissement de sécurité** (certificat reconnu)
+
+---
+
+## 8. Configurer Brevo (SMTP) pour le domaine
+
+> Les emails de vérification DOIVENT partir de `noreply@educi-platform.com`
+> avec SPF/DKIM valides, sinon ils finissent en spam.
+
+Dans Brevo (console) :
+- [ ] Ajouter le domaine `educi-platform.com` (Domains → Add domain)
+- [ ] Configurer SPF : enregistrement TXT `@` → `v=spf1 include:spf.brevo.com ~all`
+- [ ] Configurer DKIM : enregistrements TXT fournis par Brevo (ex. `brevo._domainkey`)
+- [ ] Vérifier le domaine dans Brevo (bouton "Verify")
+
+Dans Keycloak (realm `educi`) :
+- [ ] Modifier `smtpServer.from` → `noreply@educi-platform.com`
+- [ ] Modifier `smtpServer.fromDisplayName` → `EduCI`
+- [ ] **Soit** via console admin Keycloak (Realm Settings → Email)
+- [ ] **Soit** via API Admin (PUT `/admin/realms/educi`) — le realm existant n'est pas réimporté
+
+> Note : le mot de passe SMTP reste dans `keycloak/vault/educi_smtppassword` (inchangé).
+
+---
+
+## 9. Vérifications finales
+
+- [ ] **Inscription complète** : créer un compte test → email reçu dans la boîte → lien cliqué → compte vérifié → connexion OK
+- [ ] **Connexion / déconnexion** : cycle complet fonctionne
+- [ ] **Chat** : envoyer un message → réponse IA reçue (streaming SSE OK)
+- [ ] **Exercices** : générer / corriger / révéler réponse
+- [ ] **Panel admin** (`/admin`) : accès avec compte admin, liste utilisateurs, suppression
+- [ ] **Settings** : modifier prénom → IA utilise le nouveau prénom au message suivant
+- [ ] **Emails** : "Mot de passe oublié" → email reçu → reset fonctionne
+
+---
+
+## 10. Activer HSTS (après tout validé)
+
+> NE PAS FAIRE avant — un HSTS mal configuré bloque les navigateurs.
+
+Dans `Caddyfile` (sur le serveur, puis redéployer) :
+```caddy
+header {
+    # ... autres headers ...
+    Strict-Transport-Security "max-age=300; includeSubDomains"  # 5 min d'abord
+}
+```
+- [ ] Redéployer : `docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build caddy`
+- [ ] Vérifier : `curl -I https://educi-platform.com` → header `Strict-Transport-Security` présent
+- [ ] Attendre 24h sans incident → augmenter `max-age` (ex. `31536000` = 1 an)
+- [ ] Optionnel : soumettre au preload list (`hstspreload.org`) une fois stable
+
+---
+
+## 11. Durcir SSH (optionnel, recommandé)
+
+Sur le serveur :
+```bash
+sudo bash scripts/harden-ssh.sh
+```
+- [ ] Connexion par clé testée et fonctionnelle AVANT
+- [ ] `PasswordAuthentication no` appliqué
+- [ ] Nouvelle session SSH par clé OK
+
+---
+
+## 12. Realm de production séparé (recommandé)
+
+> Voir `keycloak/README.md` section "Comptes de démo à neutraliser".
+> Ne pas importer `realm-export.json` tel quel (contient `eleve.demo`/`admin.demo`
+> avec mots de passe committés en clair dans l'historique git).
+
+- [ ] Exporter `realm-export.prod.json` sans comptes de démo
+- [ ] Ou : importer `realm-export.json` puis supprimer/désactiver les comptes de démo via console admin
+- [ ] Documenter la procédure dans HANDOFF.md
+
+---
+
+## 📝 Ce qui reste NON TESTÉ en local (à valider au vrai déploiement)
+
+| Élément | Pourquoi non testable en local | Comment valider en prod |
+|---------|--------------------------------|-------------------------|
+| Certificats Let's Encrypt réels | Nécessite DNS public + IP publique | Étape 7 : `curl -I` + navigateur sans avertissement |
+| DNS A records | Domaine pas encore acheté | Étape 2 : `dig +short` résout vers IP serveur |
+| Keycloak derrière Caddy (HTTPS) | Pas de reverse proxy TLS en local | Étape 6/7 : issuer accessible en `https://auth.DOMAIN` |
+| Emails Brevo avec domaine propre | Pas de domaine → pas de SPF/DKIM | Étape 8/9 : email reçu en inbox (pas spam) |
+| Hairpin NAT / boucle locale | Réseau docker local fonctionne différemment | Étape 9 : inscription + login fonctionnent |
+| HSTS | Risque de bloquer l'accès local | Étape 10 : activation progressive après validation |
+| Rate limits Let's Encrypt | Staging n'en a pas | Étape 7 : passage prod sans erreur "too many certificates" |
+
+---
+
+## 🔗 Référence HANDOFF.md
+
+> La section "Redéployer plus tard" de `HANDOFF.md` renvoie vers ce fichier.
+> Maintenez les deux en cohérence.
