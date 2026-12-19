@@ -87,6 +87,9 @@ services:
       # Compte admin du realm "master" : obligatoire en prod (le défaut "admin"
       # de docker-compose.yml est trivial et public).
       KEYCLOAK_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:?KEYCLOAK_ADMIN_PASSWORD est requis en production}
+      # Mot de passe Postgres : obligatoire en prod (le défaut de
+      # docker-compose.yml est un mot de passe de dev, public).
+      KC_DB_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD est requis en production}
     # RETIRER le port 8080 publié publiquement (Compose v2.20+ : !reset remplace la liste)
     ports: !reset []
     # NOTE : le port 8080 reste accessible DANS le réseau docker (keycloak:8080)
@@ -114,6 +117,7 @@ services:
     # Port de debug 127.0.0.1 du dev retiré en prod (I16) : seul caddy publie.
     ports: !reset []
     environment:
+      DATABASE_URL: postgresql://educi_admin:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD est requis en production}@postgres:5432/educi_db
       KEYCLOAK_ISSUER: https://auth.${DOMAIN}/realms/educi
       KEYCLOAK_JWKS: http://keycloak:8080/realms/educi/protocol/openid-connect/certs
 
@@ -121,6 +125,7 @@ services:
     # Port de debug 127.0.0.1 du dev retiré en prod (I16) : seul caddy publie.
     ports: !reset []
     environment:
+      DATABASE_URL: postgresql://educi_admin:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD est requis en production}@postgres:5432/educi_db
       KEYCLOAK_ISSUER: https://auth.${DOMAIN}/realms/educi
       KEYCLOAK_JWKS: http://keycloak:8080/realms/educi/protocol/openid-connect/certs
 
@@ -133,6 +138,10 @@ services:
   # réseau docker. Pour un accès ponctuel : docker exec / docker compose exec.
   postgres:
     ports: !reset []
+    # Pas de mot de passe par défaut en prod : docker compose refuse de
+    # démarrer sans POSTGRES_PASSWORD (le défaut du dev est public).
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD est requis en production}
 
   qdrant:
     ports: !reset []
