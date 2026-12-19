@@ -19,7 +19,7 @@
   "smtpServer": {
     "host": "smtp-relay.brevo.com",
     "port": "587",
-    "from": "<adresse e-mail du propriétaire>",
+    "from": "noreply@educi-platform.com",
     "fromDisplayName": "EduCI",
     "auth": "true",
     "starttls": "true",
@@ -56,13 +56,11 @@
       "redirectUris": [
         "http://localhost:3000/*",
         "http://localhost/*",
-        "http://localhost:8080/*",
-        "http://<IP du serveur>:3000/*"
+        "http://localhost:8080/*"
       ],
       "webOrigins": [
         "http://localhost:3000",
         "http://localhost",
-        "http://<IP du serveur>:3000",
         "+"
       ],
       "protocol": "openid-connect",
