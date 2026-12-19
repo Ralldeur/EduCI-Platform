@@ -127,6 +127,11 @@ export const authOptions: NextAuthOptions = {
       // désormais PKCE S256 (attribut pkce.code.challenge.method, I9) — sans
       // code_challenge, Keycloak refuserait toute connexion.
       checks: ["pkce", "state"],
+      // Délai des appels serveur-à-serveur vers Keycloak (échange du code,
+      // userinfo, JWKS). Le défaut d'openid-client est de 3 500 ms : juste
+      // après un redémarrage, Keycloak a dépassé ce délai et le login a
+      // échoué (OAuthCallback, "outgoing request timed out after 3500ms").
+      httpOptions: { timeout: 10000 },
     }),
   ],
   session: {
