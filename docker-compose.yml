@@ -325,7 +325,8 @@ services:
     # passe, le script s'arrête avec un message (sauf si le RAG est déjà indexé).
     environment:
       BOOTSTRAP_KC_USER: ${BOOTSTRAP_KC_USER:-admin.demo}
-      BOOTSTRAP_KC_PASSWORD: ${BOOTSTRAP_KC_PASSWORD:-}
+      # Par défaut : le mot de passe du compte de démo admin.demo (DEMO_ADMIN_PASSWORD).
+      BOOTSTRAP_KC_PASSWORD: ${BOOTSTRAP_KC_PASSWORD:-${DEMO_ADMIN_PASSWORD:-}}
     networks: [educi-net]
     restart: "no"
 
@@ -363,6 +364,10 @@ services:
     environment:
       KEYCLOAK_ADMIN_CLIENT_ID: educi-admin-service
       KEYCLOAK_ADMIN_CLIENT_SECRET: ${KEYCLOAK_ADMIN_CLIENT_SECRET:-}
+      # Mots de passe initiaux des comptes de démo du dev (aucun en clair dans
+      # realm-export.json) : appliqués seulement à un compte qui n'en a pas.
+      DEMO_ADMIN_PASSWORD: ${DEMO_ADMIN_PASSWORD:-}
+      DEMO_STUDENT_PASSWORD: ${DEMO_STUDENT_PASSWORD:-}
     depends_on:
       keycloak: { condition: service_started }
     volumes:

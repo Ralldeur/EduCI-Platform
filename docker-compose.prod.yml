@@ -178,6 +178,13 @@ services:
   # PKCE. Manuel :
   #   docker compose -f docker-compose.yml -f docker-compose.prod.yml \
   #     --profile manual run --rm keycloak-sync-realm
+  # Comptes de démo : n'existent pas dans realm-prod.json ; on garantit en
+  # plus qu'aucun mot de passe de démo ne peut être appliqué en prod.
+  keycloak-fix-roles:
+    environment:
+      DEMO_ADMIN_PASSWORD: ""
+      DEMO_STUDENT_PASSWORD: ""
+
   keycloak-sync-realm:
     environment:
       REALM_PROFILE: prod

@@ -139,4 +139,38 @@ echo "$USERS_JSON" | jq -c '.[]' | while IFS= read -r user; do
   fi
 done
 
+# 4. Comptes de démo du dev (admin.demo / eleve.demo, définis SANS mot de
+#    passe dans realm-export.json : aucun mot de passe en clair dans le
+#    dépôt). Mot de passe initial lu depuis l'environnement (.env :
+#    DEMO_ADMIN_PASSWORD / DEMO_STUDENT_PASSWORD), appliqué UNIQUEMENT si le
+#    compte n'a encore aucun mot de passe : un mot de passe existant n'est
+#    jamais écrasé. Variable vide ou compte absent (prod) : rien n'est fait.
+set_demo_password() {
+  DEMO_USER=$1
+  DEMO_VAR=$2
+  DEMO_PASS=$3
+  DEMO_ID=$(api_get "/users?username=$DEMO_USER&exact=true" | jq -r '.[0].id // empty')
+  [ -n "$DEMO_ID" ] || return 0
+  if api_get "/users/$DEMO_ID/credentials" | jq -e 'any(.[]; .type == "password")' >/dev/null; then
+    echo "  ✅ $DEMO_USER : mot de passe déjà défini (non modifié)."
+    return 0
+  fi
+  if [ -z "$DEMO_PASS" ]; then
+    echo "  ⚠️  $DEMO_USER : aucun mot de passe — définir $DEMO_VAR dans .env pour l'utiliser."
+    return 0
+  fi
+  STATUS=$(jq -nc --arg v "$DEMO_PASS" '{type: "password", value: $v, temporary: false}' \
+    | curl -s -o /dev/null -w '%{http_code}' -X PUT \
+      "$KEYCLOAK/admin/realms/$REALM/users/$DEMO_ID/reset-password" \
+      -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" -d @-)
+  if [ "$STATUS" = "204" ]; then
+    echo "  🔧 $DEMO_USER : mot de passe initial défini depuis $DEMO_VAR."
+  else
+    echo "  ❌ $DEMO_USER : échec de la définition du mot de passe — HTTP $STATUS."
+  fi
+}
+echo "🔎 [keycloak-fix-roles] comptes de démo :"
+set_demo_password admin.demo DEMO_ADMIN_PASSWORD "${DEMO_ADMIN_PASSWORD:-}"
+set_demo_password eleve.demo DEMO_STUDENT_PASSWORD "${DEMO_STUDENT_PASSWORD:-}"
+
 echo "🏁 [keycloak-fix-roles] terminé."

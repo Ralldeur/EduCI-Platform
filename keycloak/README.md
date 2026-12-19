@@ -1,57 +1,29 @@
 # Keycloak — realm `educi`
 
-## ⚠️ Comptes de démo à neutraliser avant toute mise en production
+## Comptes de démo (dev uniquement)
 
-`realm-export.json` définit deux comptes applicatifs avec un mot de passe en
-clair (Keycloak les hashe à l'import, mais la **source** dans ce fichier est
-en clair) :
+`realm-export.json` (realm du **dev**) définit deux comptes applicatifs,
+**sans aucun mot de passe** dans le fichier :
 
-- `eleve.demo` / `<mot de passe de démo retiré>` (`ROLE_STUDENT`)
-- `admin.demo` / `<mot de passe de démo retiré>` (`ROLE_ADMIN`)
+- `eleve.demo` (`ROLE_STUDENT`)
+- `admin.demo` (`ROLE_ADMIN`)
 
-Ce fichier est suivi par git — ces identifiants sont donc **publics dans
-l'historique**, au même titre qu'un secret committé (voir audit sécurité).
-Tant que le realm importé par `docker-compose.yml` reste celui-ci, ces
-comptes existent avec ces mots de passe exacts, y compris s'ils sont un jour
-retirés d'une future version de ce fichier (l'ancien commit reste
-consultable).
+Leur mot de passe vient du `.env` racine (jamais committé) :
+`DEMO_STUDENT_PASSWORD` et `DEMO_ADMIN_PASSWORD` (voir `.env.example`). Le
+conteneur `keycloak-fix-roles` (à chaque démarrage) les applique seulement
+aux comptes qui n'ont encore aucun mot de passe ; il n'écrase jamais un mot
+de passe existant. Sans ces variables, les comptes existent mais personne
+ne peut s'y connecter.
 
-**Volontairement non modifié pour l'instant** : ces comptes servent au
-développement/tests en cours (voir sessions précédentes). Ne pas y toucher
-sur l'environnement de dev actif tant qu'ils sont utilisés.
+Les mots de passe de démo des anciennes versions ont été retirés de
+l'historique git. Une instance de dev créée avant ce changement garde
+toutefois les anciens mots de passe en base : les changer depuis la console
+admin (Users → compte → Credentials → Reset password), ou repartir d'un
+volume vierge.
 
-### Avant un vrai déploiement (prod, staging exposé, démo publique…)
-
-Choisir UNE des options suivantes — ne pas se contenter d'un mot de passe
-"changé mais deviné" :
-
-**Option A — realm de prod séparé (recommandé)**
-Ne pas importer `realm-export.json` tel quel en prod. Exporter un realm
-distinct (`realm-export.prod.json` par ex.) sans la section `users` liée à
-`eleve.demo`/`admin.demo`, ou avec des comptes de test différents et propres
-à cet environnement. C'est l'option la plus sûre : aucune ambiguïté possible
-entre "compte de dev qui traîne" et "vrai compte".
-
-**Option B — retirer les entrées du fichier actuel**
-Dans `realm-export.json`, repérer dans le tableau `users` les objets dont
-`username` vaut `eleve.demo` ou `admin.demo`, et les supprimer entièrement
-(objet complet, y compris leur bloc `credentials`). Redémarrer Keycloak avec
-`--import-realm` ne les recréera plus. **Attention** : si le realm a déjà été
-importé une fois sur l'instance cible, retirer l'entrée du JSON ne supprime
-PAS le compte déjà créé en base — il faut aussi le supprimer depuis la
-console admin Keycloak (Users → eleve.demo/admin.demo → Delete), ou
-repartir d'un volume Postgres/Keycloak vierge.
-
-**Option C — désactiver sans supprimer (rapide, temporaire)**
-Depuis la console admin Keycloak (`/admin`, realm `educi` → Users) : ouvrir
-`eleve.demo` et `admin.demo`, décocher "Enabled". Le compte devient inutilisable
-sans supprimer l'historique/les données liées. À utiliser en dépannage
-rapide, pas comme solution définitive — le mot de passe committé reste
-public et pourrait être réactivé.
-
-Dans les trois cas, si l'un de ces comptes a servi à autre chose que du test
-(conversations réelles, documents ingérés en son nom...), traiter ces
-données selon la politique de confidentialité applicable avant suppression.
+La **production** utilise `realm-prod.json`, qui ne contient aucun compte de
+démo (voir `DEPLOY-CHECKLIST.md`). Ne jamais importer `realm-export.json` en
+prod.
 
 ### Compte admin Keycloak (realm `master`)
 

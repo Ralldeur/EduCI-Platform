@@ -154,9 +154,6 @@
       "enabled": true,
       "firstName": "Admin",
       "lastName": "Demo",
-      "credentials": [
-        { "type": "password", "value": "<mot de passe de démo retiré>", "temporary": false }
-      ],
       "realmRoles": ["ROLE_ADMIN", "default-roles-educi"]
     },
     {
@@ -166,9 +163,6 @@
       "enabled": true,
       "firstName": "Élève",
       "lastName": "Demo",
-      "credentials": [
-        { "type": "password", "value": "<mot de passe de démo retiré>", "temporary": false }
-      ],
       "realmRoles": ["ROLE_STUDENT", "default-roles-educi"],
       "attributes": {
         "grade_level": ["Terminale D"],
