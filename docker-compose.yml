@@ -193,13 +193,13 @@ services:
       timeout: 5s
       retries: 5
       start_period: 300s
-    # Doit rester publiquement joignable (le navigateur de l'utilisateur y
-    # est redirigé directement pour le login OIDC) — contrairement aux
-    # microservices internes ci-dessous. La console admin (/admin) est
-    # servie sur ce même port : voir note KEYCLOAK_ADMIN_PASSWORD ci-dessus
-    # et la note "start-dev" en bas de fichier pour la séparer proprement
-    # derrière un reverse proxy en production.
-    ports: ["8080:8080"]
+    # Joignable par le navigateur (redirigé ici pour le login OIDC), mais
+    # publié sur 127.0.0.1 seulement : en dev, seul le navigateur de cette
+    # machine en a besoin, et ce port sert aussi la console admin (/admin)
+    # et /health. Les autres conteneurs passent par le réseau docker
+    # (keycloak:8080). En prod, aucun port publié : Caddy est devant
+    # (voir docker-compose.prod.yml et le Caddyfile).
+    ports: ["127.0.0.1:8080:8080"]
     volumes:
       # Contient aussi eleve.demo/admin.demo (mots de passe en clair,
       # committés dans git — conservés tels quels pour le dev en cours, ne
@@ -316,7 +316,9 @@ services:
   frontend:
     build: ./frontend
     container_name: educi-frontend
-    ports: ["3000:3000"]
+    # 127.0.0.1 seulement en dev : l'application n'est pas exposée au réseau
+    # local. En prod, aucun port publié : Caddy est devant.
+    ports: ["127.0.0.1:3000:3000"]
     environment:
       NEXT_PUBLIC_GATEWAY_URL: http://localhost:8000
       GATEWAY_URL: http://gateway:8000
