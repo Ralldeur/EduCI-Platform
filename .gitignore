@@ -22,6 +22,11 @@ node_modules/
 keycloak/vault/*
 !keycloak/vault/.gitkeep
 
+# Clés privées et certificats (TLS, SSH, PKCS#12) : jamais dans le dépôt.
+*.pem
+*.key
+*.p12
+
 # Logs
 *.log
 npm-debug.log*
@@ -40,6 +45,8 @@ Thumbs.db
 
 # Documentation locale non destinée au dépôt
 /README.local.md
+# Rapport d'audit local (non publié)
+/ANALYSE.md
 
 # Sorties locales / temporaires (non committées)
 Claude outputs/
