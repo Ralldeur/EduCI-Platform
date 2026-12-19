@@ -1,5 +1,8 @@
+import logging
 import os
+import time
 import uuid
+from contextlib import asynccontextmanager
 
 from fastapi import BackgroundTasks, FastAPI, Form, HTTPException, Request, UploadFile
 from pydantic import BaseModel
@@ -9,9 +12,55 @@ from rag.pipeline import RagPipeline
 
 QDRANT_URL = os.getenv("QDRANT_URL", "http://qdrant:6333")
 OLLAMA_URL = os.getenv("OLLAMA_URL", "http://ollama:11434")
+# Durée maximale d'attente de Qdrant au démarrage, et intervalle entre deux
+# tentatives. Au-delà, le démarrage échoue : uvicorn s'arrête et Docker
+# relance le conteneur (restart: unless-stopped).
+QDRANT_STARTUP_TIMEOUT = float(os.getenv("QDRANT_STARTUP_TIMEOUT", "60"))
+QDRANT_RETRY_INTERVAL = 2.0
 
-app = FastAPI(title="EduCI ML Service")
+logger = logging.getLogger("uvicorn.error")
 pipeline: RagPipeline | None = None
+
+
+def _connect_pipeline() -> RagPipeline:
+    """Connexion Qdrant + création de la collection si absente, avec
+    nouvelles tentatives tant que Qdrant n'est pas prêt (conteneur qui
+    démarre, redémarrage de Qdrant seul...)."""
+    deadline = time.monotonic() + QDRANT_STARTUP_TIMEOUT
+    attempt = 0
+    while True:
+        attempt += 1
+        try:
+            rag = RagPipeline(qdrant_url=QDRANT_URL, ollama_url=OLLAMA_URL)
+        except Exception as exc:  # noqa: BLE001 — erreurs réseau/HTTP variées selon l'état de Qdrant
+            if time.monotonic() >= deadline:
+                logger.error(
+                    "Qdrant injoignable après %d tentatives (%.0f s) : abandon du démarrage (%s)",
+                    attempt, QDRANT_STARTUP_TIMEOUT, type(exc).__name__,
+                )
+                raise
+            logger.warning(
+                "Qdrant pas encore prêt (tentative %d, %s) : nouvel essai dans %.0f s",
+                attempt, type(exc).__name__, QDRANT_RETRY_INTERVAL,
+            )
+            time.sleep(QDRANT_RETRY_INTERVAL)
+        else:
+            if attempt > 1:
+                logger.info("Qdrant prêt après %d tentatives", attempt)
+            return rag
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    # Fait au démarrage du serveur et pas à l'import du module : un Qdrant
+    # lent à démarrer ne fait pas planter l'import. Bloquant, mais aucune
+    # requête n'est servie avant la fin du démarrage de toute façon.
+    global pipeline
+    pipeline = _connect_pipeline()
+    yield
+
+
+app = FastAPI(title="EduCI ML Service", lifespan=lifespan)
 
 VALID_DOC_TYPES = {"cours", "exercice", "oeuvre", "correction"}
 
@@ -54,16 +103,6 @@ def require_admin(request: Request) -> None:
     roles = request.headers.get("x-user-roles", "")
     if "ROLE_ADMIN" not in roles.split(","):
         raise HTTPException(403, "Accès réservé aux administrateurs")
-
-
-@app.on_event("startup")
-def startup():
-    global pipeline
-    # Connexion Qdrant + création de la collection si absente. Fait ici et
-    # pas au import du module pour ne pas planter le process si Qdrant met
-    # un peu de temps à démarrer (docker-compose depends_on gère l'ordre,
-    # mais pas la disponibilité réelle du service).
-    pipeline = RagPipeline(qdrant_url=QDRANT_URL, ollama_url=OLLAMA_URL)
 
 
 @app.get("/health")
