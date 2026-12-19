@@ -79,6 +79,21 @@ services:
     container_name: educi-qdrant
     ports: ["127.0.0.1:6333:6333", "127.0.0.1:6334:6334"]
     volumes: [qdrant_data:/qdrant/storage]
+    # Ni curl ni wget dans l'image : requête HTTP en bash pur (/dev/tcp) sur
+    # /readyz. "$$" : un "$" littéral pour Compose.
+    healthcheck:
+      test:
+        - CMD
+        - bash
+        - -c
+        - >-
+          exec 3<>/dev/tcp/127.0.0.1/6333 &&
+          printf 'GET /readyz HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n' >&3 &&
+          read -r status <&3 && [[ "$$status" == *" 200 "* ]]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
     restart: unless-stopped
     networks: [educi-net]
 
@@ -157,6 +172,27 @@ services:
       KC_HOSTNAME_URL: "http://keycloak.local:8080"
       KC_HOSTNAME_ADMIN_URL: "http://keycloak.local:8080"
       KC_HTTP_ENABLED: "true"
+      # Endpoints /health/ready et /health/live (healthcheck ci-dessous).
+      # Keycloak 24 les sert sur le port principal 8080 : le port de
+      # management 9000 n'existe qu'à partir de Keycloak 25. Option de build,
+      # aussi passée à `kc.sh build` dans keycloak/Dockerfile.
+      KC_HEALTH_ENABLED: "true"
+    # Ni curl ni wget dans l'image : requête HTTP en bash pur (/dev/tcp).
+    # "$$" : un "$" littéral pour Compose. start_period long : Keycloak
+    # reconstruit sa configuration au démarrage (plusieurs minutes).
+    healthcheck:
+      test:
+        - CMD
+        - bash
+        - -c
+        - >-
+          exec 3<>/dev/tcp/127.0.0.1/8080 &&
+          printf 'GET /health/ready HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n' >&3 &&
+          read -r status <&3 && [[ "$$status" == *" 200 "* ]]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 300s
     # Doit rester publiquement joignable (le navigateur de l'utilisateur y
     # est redirigé directement pour le login OIDC) — contrairement aux
     # microservices internes ci-dessous. La console admin (/admin) est
@@ -196,7 +232,7 @@ services:
       CHAT_SERVICE_URL: http://chat-service:8082
       ML_SERVICE_URL: http://ml-service:8086
     depends_on:
-      keycloak: { condition: service_started }
+      keycloak: { condition: service_healthy }
     restart: unless-stopped
     networks: [educi-net]
   # auth-service, chat-service, ml-service : microservices INTERNES,
@@ -220,7 +256,7 @@ services:
       KEYCLOAK_JWKS: http://keycloak:8080/realms/educi/protocol/openid-connect/certs
     depends_on:
       postgres: { condition: service_healthy }
-      keycloak: { condition: service_started }
+      keycloak: { condition: service_healthy }
     restart: unless-stopped
     networks: [educi-net]
 
@@ -261,7 +297,7 @@ services:
       QDRANT_URL: http://qdrant:6333
       OLLAMA_URL: http://ollama:11434
     depends_on:
-      qdrant: { condition: service_started }
+      qdrant: { condition: service_healthy }
       ollama-init: { condition: service_completed_successfully }
     restart: unless-stopped
     networks: [educi-net]
@@ -314,7 +350,7 @@ services:
     depends_on:
       gateway: { condition: service_healthy }
       ml-service: { condition: service_healthy }
-      keycloak: { condition: service_started }
+      keycloak: { condition: service_healthy }
       ollama-init: { condition: service_completed_successfully }
     volumes:
       - ./BDD:/BDD:ro
@@ -340,7 +376,7 @@ services:
     image: alpine:3.20
     profiles: ["manual"]
     depends_on:
-      keycloak: { condition: service_started }
+      keycloak: { condition: service_healthy }
     environment:
       REALM_PROFILE: dev
       KEYCLOAK_ADMIN: ${KEYCLOAK_ADMIN:-admin}
@@ -369,7 +405,7 @@ services:
       DEMO_ADMIN_PASSWORD: ${DEMO_ADMIN_PASSWORD:-}
       DEMO_STUDENT_PASSWORD: ${DEMO_STUDENT_PASSWORD:-}
     depends_on:
-      keycloak: { condition: service_started }
+      keycloak: { condition: service_healthy }
     volumes:
       - ./scripts/keycloak-fix-roles.sh:/keycloak-fix-roles.sh:ro
     entrypoint: ["/bin/sh", "/keycloak-fix-roles.sh"]

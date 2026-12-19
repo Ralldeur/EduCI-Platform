@@ -20,7 +20,11 @@
 FROM quay.io/keycloak/keycloak:24.0 AS builder
 COPY keycloak-bcrypt-1.6.0.jar /opt/keycloak/providers/keycloak-bcrypt-1.6.0.jar
 WORKDIR /opt/keycloak
-RUN /opt/keycloak/bin/kc.sh build --vault=file
+# --health-enabled=true : endpoints /health/ready et /health/live, sur le
+# port 8080 en Keycloak 24 (healthcheck de docker-compose.yml). Option de
+# build : la fixer ici évite que "start" (prod) reconstruise la configuration
+# à chaque démarrage parce que KC_HEALTH_ENABLED diffère de l'image.
+RUN /opt/keycloak/bin/kc.sh build --vault=file --health-enabled=true
 FROM quay.io/keycloak/keycloak:24.0
 COPY --from=builder /opt/keycloak/ /opt/keycloak/
 ENTRYPOINT ["/opt/keycloak/bin/kc.sh"]
