@@ -178,8 +178,12 @@ services:
       # aussi passée à `kc.sh build` dans keycloak/Dockerfile.
       KC_HEALTH_ENABLED: "true"
     # Ni curl ni wget dans l'image : requête HTTP en bash pur (/dev/tcp).
-    # "$$" : un "$" littéral pour Compose. start_period long : Keycloak
-    # reconstruit sa configuration au démarrage (plusieurs minutes).
+    # "$$" : un "$" littéral pour Compose. start_period long : "start-dev"
+    # reconstruit la configuration de Keycloak à chaque démarrage (mesuré
+    # jusqu'à 6,5 min, plus 1 à 2,5 min de démarrage, soit près de 9 min
+    # au total sous Docker Desktop avec 4 CPU). Un échec pendant start_period ne compte pas, et le premier
+    # succès rend le service "healthy" tout de suite : une marge large ne
+    # retarde rien.
     healthcheck:
       test:
         - CMD
@@ -192,7 +196,7 @@ services:
       interval: 15s
       timeout: 5s
       retries: 5
-      start_period: 300s
+      start_period: 900s
     # Joignable par le navigateur (redirigé ici pour le login OIDC), mais
     # publié sur 127.0.0.1 seulement : en dev, seul le navigateur de cette
     # machine en a besoin, et ce port sert aussi la console admin (/admin)
