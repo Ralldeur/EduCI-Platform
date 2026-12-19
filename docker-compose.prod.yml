@@ -47,7 +47,7 @@ services:
       - caddy_data:/data
       - caddy_config:/config
     depends_on:
-      frontend: { condition: service_started }
+      frontend: { condition: service_healthy }
       keycloak: { condition: service_started }
     restart: unless-stopped
     networks: [educi-net]
