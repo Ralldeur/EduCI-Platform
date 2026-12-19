@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { parseEduVisual } from "./eduVisual";
+import { MAX_EDU_VISUAL_SOURCE_LENGTH, parseEduVisual } from "./eduVisual";
 
 test("parse un graphique natif avec des axes et une courbe bornée", () => {
   const visual = parseEduVisual(
@@ -96,4 +96,40 @@ test("normalise les kind directs générés par le modèle pour les circuits", (
     assert.equal(circuit.spec.elements[1].kind, "component");
     if (circuit.spec.elements[1].kind === "component") assert.equal(circuit.spec.elements[1].closed, true);
   }
+});
+
+function maxCompactGraph() {
+  return {
+    xAxis: { label: "x", min: -100, max: 100 },
+    yAxis: { label: "y", min: -100, max: 100 },
+    series: Array.from({ length: 4 }, (_, s) => ({
+      label: `Courbe ${s + 1}`,
+      points: Array.from({ length: 100 }, (_, i) => ({ x: +(i * 0.1234).toFixed(4), y: +(Math.sin(i) * 12.3456).toFixed(4) })),
+    })),
+  };
+}
+
+test("accepte le plus gros graphique autorisé (4 courbes de 100 points) au format compact", () => {
+  const source = JSON.stringify(maxCompactGraph());
+  assert.ok(source.length <= MAX_EDU_VISUAL_SOURCE_LENGTH);
+
+  const visual = parseEduVisual("educi-graph", source);
+  assert.equal(visual?.kind, "graph");
+});
+
+test("rejette un bloc trop long avant JSON.parse, même si son contenu est valide", () => {
+  const source = JSON.stringify(maxCompactGraph()) + " ".repeat(MAX_EDU_VISUAL_SOURCE_LENGTH);
+
+  assert.equal(parseEduVisual("educi-graph", source), null);
+});
+
+test("rejette vite un tableau surdimensionné (faille zod 3 GHSA-mrhx-c7xc-m3w5)", () => {
+  // 16 000 éléments invalides : sans la limite de taille, zod 3 les valide
+  // tous et accumule 16 000 erreurs (plusieurs secondes, ~100 Mo).
+  const source = JSON.stringify({ elements: Array.from({ length: 16_000 }, () => ({ kind: "x" })) });
+  assert.ok(source.length > MAX_EDU_VISUAL_SOURCE_LENGTH);
+
+  const start = performance.now();
+  assert.equal(parseEduVisual("educi-diagram", source), null);
+  assert.ok(performance.now() - start < 500, "le rejet doit être immédiat");
 });

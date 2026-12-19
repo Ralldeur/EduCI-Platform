@@ -168,8 +168,20 @@ function normalizeCircuitElements(value: unknown): unknown {
   };
 }
 
+/**
+ * Taille maximale (en caractères) d'un bloc educi-graph / educi-diagram.
+ * zod 3 valide CHAQUE élément d'un tableau même au-delà de son .max(), en
+ * accumulant une erreur par élément invalide (GHSA-mrhx-c7xc-m3w5) : un
+ * tableau énorme fige l'onglet du navigateur. Couper avant JSON.parse borne
+ * ce coût. Le plus gros contenu valide au format compact demandé par le
+ * prompt (4 courbes de 100 points) fait environ 10 000 caractères.
+ */
+export const MAX_EDU_VISUAL_SOURCE_LENGTH = 20_000;
+
 /** Parse only the small, supported data formats. Raw HTML/SVG never reaches the DOM. */
 export function parseEduVisual(language: string, source: string): EduVisual | null {
+  if (source.length > MAX_EDU_VISUAL_SOURCE_LENGTH) return null;
+
   let value: unknown;
   try {
     value = JSON.parse(source);
