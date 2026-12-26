@@ -1,0 +1,21 @@
+# ============================================================================
+# Ports de debug, en dev seulement et à la demande :
+#   docker compose -f docker-compose.yml -f docker-compose.debug.yml up -d
+# Retour à la normale : docker compose up -d
+#
+# Attention : même limité à 127.0.0.1, un port publié rend aussi le conteneur
+# joignable par son adresse IP depuis les autres réseaux Docker (Docker 28+).
+# Le cloisonnement edge/app/data ne tient donc plus tant que ce fichier est
+# actif. JAMAIS en production.
+# ============================================================================
+services:
+  postgres:
+    ports: ["127.0.0.1:5432:5432"]
+  qdrant:
+    ports: ["127.0.0.1:6333:6333", "127.0.0.1:6334:6334"]
+  auth-service:
+    ports: ["127.0.0.1:8081:8081"]
+  chat-service:
+    ports: ["127.0.0.1:8082:8082"]
+  ml-service:
+    ports: ["127.0.0.1:8086:8086"]

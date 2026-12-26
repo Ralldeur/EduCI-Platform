@@ -28,8 +28,19 @@
 ##   └────────────────────────────────────────────────────────────────────────┘
 ## ============================================================================
 
+# Trois réseaux séparés (I8) : un service ne joint que ce dont il a besoin.
+#   edge : ce que le navigateur atteint (directement en dev, via caddy en prod)
+#   app  : le gateway et les services internes
+#   data : bases et modèles, sans authentification forte entre conteneurs
+# Le gateway est sur edge ET app : il lui faut les clés de signature de
+# Keycloak (JWKS), et il vérifie lui-même chaque JWT. Une compromission de
+# caddy ou de Keycloak ne donne donc accès à aucun service interne.
 networks:
-  educi-net:
+  edge:
+    driver: bridge
+  app:
+    driver: bridge
+  data:
     driver: bridge
 
 volumes:
@@ -54,30 +65,24 @@ services:
       # la création du volume) — il faut aussi ALTER USER côté Postgres.
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-educi_admin_pwd}
       POSTGRES_DB: educi_db
-    # Lié à 127.0.0.1 uniquement : aucun service n'a besoin de joindre
-    # Postgres depuis l'extérieur de l'hôte (tout passe par le réseau docker
-    # `educi-net`) — un déploiement sans cette restriction expose la base
-    # (identifiants faibles ci-dessus) à tout le réseau/internet selon
-    # l'hébergeur. Voir audit sécurité pour le détail des services concernés.
-    ports: ["127.0.0.1:5432:5432"]
+    # Aucun port publié : tout passe par le réseau docker `data`. Accès depuis
+    # l'hôte : docker compose exec postgres psql ..., ou docker-compose.debug.yml.
     volumes:
       - pg_data:/var/lib/postgresql/data
     restart: unless-stopped
-    networks: [educi-net]
+    networks: [data]
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U educi_admin"]
       interval: 10s
       timeout: 5s
       retries: 5
 
-  # Aucune authentification configurée (QDRANT__SERVICE__API_KEY absent) —
-  # acceptable uniquement parce que le port est lié à 127.0.0.1 (voir note
-  # postgres ci-dessus). Ne jamais publier ce port plus largement sans
-  # ajouter une api-key.
+  # Aucune authentification configurée (QDRANT__SERVICE__API_KEY absent) :
+  # acceptable uniquement parce qu'aucun port n'est publié et que seul le
+  # réseau `data` y accède. Ne jamais publier ce port sans ajouter une api-key.
   qdrant:
     image: qdrant/qdrant:v1.10.0
     container_name: educi-qdrant
-    ports: ["127.0.0.1:6333:6333", "127.0.0.1:6334:6334"]
     volumes: [qdrant_data:/qdrant/storage]
     # Ni curl ni wget dans l'image : requête HTTP en bash pur (/dev/tcp) sur
     # /readyz. "$$" : un "$" littéral pour Compose.
@@ -95,7 +100,7 @@ services:
       retries: 5
       start_period: 20s
     restart: unless-stopped
-    networks: [educi-net]
+    networks: [data]
 
   # ---------- LLM ENGINE ----------
   # Ollama n'a lui non plus aucune authentification — même remarque que Qdrant.
@@ -108,7 +113,7 @@ services:
     image: ollama/ollama:latest
     container_name: educi-ollama
     volumes: [ollama_data:/root/.ollama]
-    networks: [educi-net]
+    networks: [data]
     healthcheck:
       test: ["CMD-SHELL", "ollama list >/dev/null 2>&1 || exit 1"]
       interval: 10s
@@ -125,7 +130,7 @@ services:
     environment:
       OLLAMA_HOST: http://ollama:11434
     entrypoint: ["/bin/sh", "-c", "ollama pull qwen2.5:1.5b && ollama pull nomic-embed-text"]
-    networks: [educi-net]
+    networks: [data]
     restart: "no"
 
   # ---------- IDENTITY ----------
@@ -204,7 +209,7 @@ services:
     depends_on:
       postgres: { condition: service_healthy }
     restart: unless-stopped
-    networks: [educi-net]
+    networks: [edge, data]
 
     # ---------- BACKEND MICROSERVICES (coquilles vides, Phase 0) ----------
   # gateway est le SEUL point d'entrée censé être appelé depuis l'extérieur
@@ -228,22 +233,18 @@ services:
     depends_on:
       keycloak: { condition: service_healthy }
     restart: unless-stopped
-    networks: [educi-net]
+    networks: [edge, app]
   # auth-service, chat-service, ml-service : microservices INTERNES,
   # censés n'être joignables que depuis gateway via le réseau docker
-  # `educi-net` (nom de service, ex. http://chat-service:8082 ci-dessus).
+  # `app` (nom de service, ex. http://chat-service:8082 ci-dessus).
   # Ils font confiance sans re-vérification aux headers x-user-id/
   # x-user-roles injectés par gateway (voir gateway/src/auth.js et
-  # isAdmin()/require_admin() dans chaque service) — d'où l'importance
-  # critique de NE JAMAIS les publier sur 0.0.0.0 : quiconque atteindrait
-  # ces ports directement pourrait usurper n'importe quel utilisateur (y
-  # compris admin) en forgeant ces headers, JWT ou pas. Liés à 127.0.0.1
-  # uniquement pour permettre le debug local (curl depuis l'hôte) sans les
-  # exposer au réseau/internet.
+  # isAdmin()/require_admin() dans chaque service). Aucun port publié : outre
+  # l'accès depuis l'hôte, Docker (28+) ouvrirait ce port aux conteneurs de
+  # TOUS les réseaux, y compris edge. Debug local : docker-compose.debug.yml.
   auth-service:
     build: ./auth-service
     container_name: educi-auth-service
-    ports: ["127.0.0.1:8081:8081"]
     environment:
       DATABASE_URL: postgresql://educi_admin:${POSTGRES_PASSWORD:-educi_admin_pwd}@postgres:5432/educi_db
       KEYCLOAK_ISSUER: http://keycloak.local:8080/realms/educi
@@ -252,12 +253,11 @@ services:
       postgres: { condition: service_healthy }
       keycloak: { condition: service_healthy }
     restart: unless-stopped
-    networks: [educi-net]
+    networks: [app, data]
 
   chat-service:
     build: ./chat-service
     container_name: educi-chat-service
-    ports: ["127.0.0.1:8082:8082"]
     environment:
       DATABASE_URL: postgresql://educi_admin:${POSTGRES_PASSWORD:-educi_admin_pwd}@postgres:5432/educi_db
       GROQ_API_KEY: ${GROQ_API_KEY:-}
@@ -281,12 +281,11 @@ services:
       postgres: { condition: service_healthy }
       ollama-init: { condition: service_completed_successfully }
     restart: unless-stopped
-    networks: [educi-net]
+    networks: [app, data]
 
   ml-service:
     build: ./ml-service
     container_name: educi-ml-service
-    ports: ["127.0.0.1:8086:8086"]
     environment:
       QDRANT_URL: http://qdrant:6333
       OLLAMA_URL: http://ollama:11434
@@ -294,7 +293,7 @@ services:
       qdrant: { condition: service_healthy }
       ollama-init: { condition: service_completed_successfully }
     restart: unless-stopped
-    networks: [educi-net]
+    networks: [app, data]
 
   # payroll-service: reporté (Phase 5). Port 8085 réservé, service non
   # implémenté pour l'instant — on décommentera ce bloc le moment venu.
@@ -304,7 +303,7 @@ services:
   #   ports: ["8085:8085"]
   #   depends_on:
   #     postgres: { condition: service_healthy }
-  #   networks: [educi-net]
+  #   networks: [app, data]
 
   # ---------- FRONTEND ----------
   frontend:
@@ -334,7 +333,7 @@ services:
     depends_on:
       gateway: { condition: service_healthy }
     restart: unless-stopped
-    networks: [educi-net]
+    networks: [edge, app]
     extra_hosts:
       - "keycloak.local:host-gateway"
 
@@ -359,7 +358,7 @@ services:
       BOOTSTRAP_KC_USER: ${BOOTSTRAP_KC_USER:-admin.demo}
       # Par défaut : le mot de passe du compte de démo admin.demo (DEMO_ADMIN_PASSWORD).
       BOOTSTRAP_KC_PASSWORD: ${BOOTSTRAP_KC_PASSWORD:-${DEMO_ADMIN_PASSWORD:-}}
-    networks: [educi-net]
+    networks: [edge, data]
     restart: "no"
 
   # Aligne le Keycloak EN SERVICE sur keycloak/realm-*.json (rôle par défaut,
@@ -380,7 +379,7 @@ services:
     volumes:
       - ./scripts/keycloak-sync-realm.sh:/keycloak-sync-realm.sh:ro
     entrypoint: ["/bin/sh", "/keycloak-sync-realm.sh"]
-    networks: [educi-net]
+    networks: [edge]
     restart: "no"
 
   # Corrige les rôles CLIENT "account" (view-profile/manage-account)
@@ -405,7 +404,7 @@ services:
     volumes:
       - ./scripts/keycloak-fix-roles.sh:/keycloak-fix-roles.sh:ro
     entrypoint: ["/bin/sh", "/keycloak-fix-roles.sh"]
-    networks: [educi-net]
+    networks: [edge]
     restart: "no"
 
 ## ============================================================================
