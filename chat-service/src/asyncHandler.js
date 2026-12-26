@@ -20,5 +20,8 @@ export function errorHandler(err, req, res, _next) {
     // changer le statut, on ferme proprement la connexion.
     return res.end();
   }
-  res.status(status).json({ error: status === 500 ? "Erreur interne du serveur" : "Requête invalide" });
+  // publicMessage : message écrit pour l'utilisateur (voir validation.js).
+  res.status(status).json({
+    error: status === 500 ? "Erreur interne du serveur" : (err.publicMessage ?? "Requête invalide"),
+  });
 }

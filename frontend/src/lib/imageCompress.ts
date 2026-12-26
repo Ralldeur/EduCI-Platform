@@ -9,9 +9,9 @@
 //    (voir IMAGE_TOKEN_COST, groqClient.js), donc au-delà d'une résolution
 //    suffisante pour la lisibilité de l'écriture, plus de pixels n'apporte
 //    aucun bénéfice.
-// 2. Ça reste sous la limite de taille du corps JSON du chat-service
-//    (express.json({limit:"15mb"}), voir index.js) même avec le
-//    gonflement d'environ 33% du base64 par rapport aux octets bruts.
+// 2. Ça reste sous la limite du chat-service : 3 Mo par photo décodée et
+//    5 Mo pour le corps JSON (voir MAX_IMAGE_BYTES et PHOTO_BODY_LIMIT dans
+//    chat-service/src/validation.js).
 const MAX_DIMENSION = 1600;
 const JPEG_QUALITY = 0.85;
 

@@ -1,6 +1,7 @@
 import express from "express";
 import { createProxyMiddleware } from "http-proxy-middleware";
 import { requireAuth } from "./auth.js";
+import { chatRateLimits } from "./rateLimit.js";
 
 const app = express();
 const PORT = process.env.PORT || 8000;
@@ -38,6 +39,7 @@ app.use(
 app.use(
   "/api/chat",
   requireAuth,
+  chatRateLimits(),
   createProxyMiddleware({
     target: process.env.CHAT_SERVICE_URL || "http://chat-service:8082",
     changeOrigin: true,

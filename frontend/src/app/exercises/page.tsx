@@ -150,6 +150,9 @@ export default function ExercisesPage() {
       if (res.ok) {
         const data = await res.json();
         setCorrections((prev) => ({ ...prev, [index]: data }));
+      } else {
+        const data = await res.json().catch(() => ({}));
+        toast.error(data.error ?? "Erreur de correction");
       }
     } catch {
       toast.error("Erreur de correction");

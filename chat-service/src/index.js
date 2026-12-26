@@ -11,24 +11,25 @@ import { buildCurriculumContext, getCycle, IVORIAN_EXAMS } from "./curriculum.js
 import { verifyChecks } from "./mathCheck.js";
 import { formatRationalDecomposition, normalizeCorrection, normalizeExercises } from "./exerciseText.js";
 import { acidBaseTitrationGuidance } from "./exercisePromptRules.js";
+import {
+  parseExerciseCount, parseGradeLevel, parseImage, parseMode, parseSubject,
+  PHOTO_BODY_LIMIT, TEXT_BODY_LIMIT,
+} from "./validation.js";
 
 const app = express();
 const PORT = process.env.PORT || 8082;
 
-// Limite par défaut d'Express (100kb) beaucoup trop basse depuis l'ajout de
-// la fonctionnalité photo (élève qui joint une image de son travail
-// manuscrit à /chat ou /exercises/correct, encodée en base64 dans le corps
-// JSON) — voir compressImageFile côté frontend, qui vise ~1-2 Mo par photo
-// après compression (le base64 gonfle ça d'environ 33%). 15mb laisse une
-// marge confortable au-dessus de ça tout en restant sous la limite Groq de
-// 20 Mo par image.
-app.use(express.json({ limit: "15mb" }));
+// Taille du corps JSON (I13) : 5 Mo seulement là où l'élève peut joindre une
+// photo (base64, voir MAX_IMAGE_BYTES), 100 Ko partout ailleurs. Le premier
+// parseur qui lit le corps l'emporte, le second ignore alors la requête.
+app.use(["/chat", "/exercises/correct"], express.json({ limit: PHOTO_BODY_LIMIT }));
+app.use(express.json({ limit: TEXT_BODY_LIMIT }));
 // Sans ce handler, un corps trop volumineux malgré tout (photo non
 // compressée, bug côté client) remonterait une erreur Express brute
 // (HTML/stack) au lieu d'un JSON exploitable par le frontend.
 app.use((err, _req, res, next) => {
   if (err?.type === "entity.too.large") {
-    return res.status(413).json({ error: "Photo trop volumineuse — réessaie avec une photo plus légère." });
+    return res.status(413).json({ error: "Envoi trop volumineux — réessaie avec une photo plus légère ou un texte plus court." });
   }
   next(err);
 });
@@ -79,14 +80,17 @@ app.post("/conversations", asyncHandler(async (req, res) => {
   const { userId } = identity(req);
   if (!userId) return res.status(401).json({ error: "Non authentifié" });
 
-  const { subject, gradeLevel, serie, mode = "CHAT" } = req.body || {};
+  const { serie, mode: rawMode = "CHAT" } = req.body || {};
+  const mode = parseMode(rawMode);
+  const subject = parseSubject(req.body?.subject);
+  const gradeLevel = parseGradeLevel(req.body?.gradeLevel);
   const id = crypto.randomUUID();
 
   const result = await pool.query(
     `INSERT INTO chat_conversations (id, user_id, subject, grade_level, serie, mode)
      VALUES ($1, $2, $3, $4, $5, $6)
      RETURNING *`,
-    [id, userId, subject ?? null, gradeLevel ?? null, serie ?? null, mode]
+    [id, userId, subject, gradeLevel, serie ?? null, mode]
   );
 
   res.status(201).json(result.rows[0]);
@@ -197,6 +201,7 @@ app.patch("/conversations/:id", asyncHandler(async (req, res) => {
   if (!userId) return res.status(401).json({ error: "Non authentifié" });
 
   const allowedFields = { subject: "subject", gradeLevel: "grade_level", serie: "serie", mode: "mode", title: "title" };
+  const parsers = { subject: parseSubject, gradeLevel: parseGradeLevel, mode: parseMode };
   const updates = [];
   const values = [];
   let i = 1;
@@ -204,7 +209,8 @@ app.patch("/conversations/:id", asyncHandler(async (req, res) => {
   for (const [bodyKey, column] of Object.entries(allowedFields)) {
     if (req.body && Object.prototype.hasOwnProperty.call(req.body, bodyKey)) {
       updates.push(`${column} = $${i}`);
-      values.push(req.body[bodyKey]);
+      const parse = parsers[bodyKey];
+      values.push(parse ? parse(req.body[bodyKey]) : req.body[bodyKey]);
       i++;
     }
   }
@@ -257,7 +263,8 @@ app.post("/chat", asyncHandler(async (req, res) => {
   // jointe par l'élève (voir ChatInput.tsx côté frontend, compressée
   // client-side avant envoi) — optionnelle, et peut accompagner ou remplacer
   // `message` (photo seule, sans légende tapée).
-  const { conversationId, message, image } = req.body || {};
+  const { conversationId, message } = req.body || {};
+  const image = parseImage(req.body?.image);
   if (!conversationId || (!message && !image)) {
     return res.status(400).json({ error: "conversationId et (message ou photo) sont requis" });
   }
@@ -431,7 +438,10 @@ app.post("/exercises/generate", asyncHandler(async (req, res) => {
   const { userId } = identity(req);
   if (!userId) return res.status(401).json({ error: "Non authentifié" });
 
-  const { subject, gradeLevel, serie, topic, difficulty, type, count } = req.body || {};
+  const { serie, topic, difficulty, type } = req.body || {};
+  const subject = parseSubject(req.body?.subject);
+  const gradeLevel = parseGradeLevel(req.body?.gradeLevel);
+  const exerciseCount = parseExerciseCount(req.body?.count);
   if (!subject || !gradeLevel) {
     return res.status(400).json({ error: "Matière et niveau requis" });
   }
@@ -454,8 +464,6 @@ app.post("/exercises/generate", asyncHandler(async (req, res) => {
   const curriculumBlock = buildCurriculumContext(gradeLevel, subject, serie);
   const exam = IVORIAN_EXAMS[getCycle(gradeLevel)];
   const typeInstruction = EXERCISE_TYPE_INSTRUCTIONS[type ?? "OPEN"] ?? EXERCISE_TYPE_INSTRUCTIONS.OPEN;
-  const requestedCount = Number(count);
-  const exerciseCount = Number.isInteger(requestedCount) && requestedCount > 0 ? requestedCount : 3;
   const normalizedTopic = String(topic ?? "")
     .normalize("NFD")
     .replace(/[\u0300-\u036f]/g, "");
@@ -869,7 +877,10 @@ app.post("/exercises/correct", asyncHandler(async (req, res) => {
   // `studentAnswerImage` : data URL base64 d'une photo de la réponse
   // manuscrite de l'élève (voir page.tsx /exercises côté frontend),
   // alternative à `studentAnswer` tapé au clavier — l'un des deux suffit.
-  const { question, studentAnswer, studentAnswerImage, correctAnswer, subject, gradeLevel } = req.body || {};
+  const { question, studentAnswer, correctAnswer } = req.body || {};
+  const studentAnswerImage = parseImage(req.body?.studentAnswerImage);
+  const subject = parseSubject(req.body?.subject);
+  const gradeLevel = parseGradeLevel(req.body?.gradeLevel);
   if (!question || (!studentAnswer && !studentAnswerImage)) {
     return res.status(400).json({ error: "Question et réponse de l'élève (texte ou photo) requises" });
   }

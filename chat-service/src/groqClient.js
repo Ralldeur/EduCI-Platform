@@ -33,7 +33,8 @@ const MIN_MAX_TOKENS_NO_REASONING = 800;
 // /exercises/correct (desiredMaxTokens: 100000, voir index.js) avec ce même
 // 400. 16000 plutôt que 16384 pour garder une petite marge, par cohérence
 // avec le desiredMaxTokens déjà utilisé pour QUIZ (voir index.js).
-const MODEL_MAX_OUTPUT_TOKENS = 16000;
+export const MODEL_MAX_OUTPUT_TOKENS = 16000;
+const DEFAULT_MAX_TOKENS = 6000;
 
 // Estimation grossière (~3 caractères/token). Mesuré le 31/08 sur ce
 // contenu (français pédagogique + programme scolaire ivoirien) : le
@@ -95,10 +96,13 @@ function estimatePromptTokens(messages) {
  * dépasser TPM_LIMIT — ça peut arriver sur une conversation avec beaucoup
  * d'historique.
  */
-function computeMaxTokens(messages, desiredMaxTokens, minMaxTokens = MIN_MAX_TOKENS) {
+export function computeMaxTokens(messages, desiredMaxTokens, minMaxTokens = MIN_MAX_TOKENS) {
+  // Valeur absente ou invalide (NaN, négative, texte) : défaut, jamais
+  // transmise telle quelle à Groq.
+  const desired = typeof desiredMaxTokens === "number" && desiredMaxTokens > 0 ? desiredMaxTokens : DEFAULT_MAX_TOKENS;
   const promptTokens = estimatePromptTokens(messages);
   const available = TPM_LIMIT - promptTokens - SAFETY_MARGIN;
-  const finalMaxTokens = Math.min(desiredMaxTokens, available, MODEL_MAX_OUTPUT_TOKENS);
+  const finalMaxTokens = Math.min(desired, available, MODEL_MAX_OUTPUT_TOKENS);
 
   // Diagnostic temporaire (voir désaccord observé le 31/08 entre cette
   // estimation et le "Requested" réel renvoyé par Groq en cas de 413) —
@@ -136,7 +140,7 @@ function getGroqClient() {
  * n'est configurée — c'est à l'appelant de décider quoi faire (ex.
  * réponse de démo, comme dans le monolithe).
  */
-export async function streamAIResponse(messages, { temperature = 0.7, maxTokens = 6000 } = {}) {
+export async function streamAIResponse(messages, { temperature = 0.7, maxTokens = DEFAULT_MAX_TOKENS } = {}) {
   const client = getGroqClient();
 
   // Groq compte (prompt_tokens + max_tokens) contre la limite TPM du
@@ -200,7 +204,7 @@ export async function streamAIResponse(messages, { temperature = 0.7, maxTokens 
  */
 export async function generateJSON(
   messages,
-  { temperature = 0.7, maxTokens = 6000, reasoningEffort = "default" } = {}
+  { temperature = 0.7, maxTokens = DEFAULT_MAX_TOKENS, reasoningEffort = "default" } = {}
 ) {
   const client = getGroqClient();
   const minMaxTokens = reasoningEffort === "none" ? MIN_MAX_TOKENS_NO_REASONING : MIN_MAX_TOKENS;

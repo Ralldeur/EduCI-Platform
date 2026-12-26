@@ -5,7 +5,7 @@ import uuid
 from contextlib import asynccontextmanager
 
 from fastapi import BackgroundTasks, FastAPI, Form, HTTPException, Request, UploadFile
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from rag.extract import extract_text
 from rag.pipeline import RagPipeline
@@ -271,7 +271,9 @@ class SearchRequest(BaseModel):
     gradeLevel: str | None = None
     docType: str | None = None  # 'cours', 'exercice', 'oeuvre' ou 'correction' — voir note ci-dessous
     documentId: str | None = None
-    topK: int = 5
+    # Borné (I13) : au-delà, 422. 20 extraits dépassent déjà ce qu'un prompt
+    # peut utiliser.
+    topK: int = Field(default=5, ge=1, le=20)
 
 
 @app.post("/rag/search")
