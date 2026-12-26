@@ -54,6 +54,12 @@ services:
 
   # ---------- IDENTITY (Keycloak) ----------
   keycloak:
+    build:
+      target: prod
+    # "start" (sans --optimized) reconstruit la configuration à chaque
+    # démarrage : garder une marge longue ici, contrairement au dev.
+    healthcheck:
+      start_period: 900s
     # "start" (prod) au lieu de "start-dev" : cache activé, pas de rechargement à chaud.
     # Le realm est importé au 1er démarrage (volume vierge sur ce serveur) ;
     # --import-realm est un no-op silencieux sur les démarrages suivants.

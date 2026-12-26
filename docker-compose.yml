@@ -129,29 +129,23 @@ services:
     restart: "no"
 
   # ---------- IDENTITY ----------
-  # "start-dev" : mode développement (H2/hot-reload de config autorisé,
-  # pas de cache production, pas d'exigence TLS stricte). À changer pour
-  # "start" avant toute mise en ligne réelle — voir la note détaillée en
-  # bas de ce fichier (implications hostname/TLS), volontairement pas
-  # appliqué ici car ça dépend du choix d'hébergement.
+  # Image construite avec les options du dev (cible "dev" de
+  # keycloak/Dockerfile), puis démarrée en "start --optimized" : pas de
+  # reconstruction à chaque démarrage. La prod a sa propre cible et sa propre
+  # commande (voir docker-compose.prod.yml).
   keycloak:
-    build: ./keycloak
+    build:
+      context: ./keycloak
+      target: dev
     container_name: educi-keycloak
     # --vault-dir : voir keycloak/vault/ (secrets référencés via ${vault.xxx}
     # dans la config du realm, ex. mot de passe SMTP — voir keycloak/README.md
     # pour le détail : convention de nommage, comment en ajouter un nouveau).
     # Jamais en clair dans realm-export.json, qui est suivi par git.
     #
-    # --vault=file passé ICI (pas seulement au build dans keycloak/Dockerfile,
-    # qui le passe aussi mais s'est avéré insuffisant seul — le COPY --from=
-    # builder multi-étapes ne reporte pas fiablement la config persistée par
-    # `kc.sh build`) : "start-dev" ré-exécute de toute façon un build à
-    # chaque démarrage (voir logs "Updating the configuration..."), donc le
-    # repasser ici garantit que le provider de vault est bien actif —
-    # vérifier avec `kc.sh show-config | grep vault` après démarrage si le
-    # SMTP échoue avec une erreur d'authentification alors que les
-    # identifiants sont corrects.
-    command: ["start-dev", "--vault=file", "--import-realm", "--vault-dir=/opt/keycloak/vault"]
+    # Les options de BUILD (--vault=file, --db, --health-enabled, --cache)
+    # sont dans keycloak/Dockerfile : --optimized les refuse ici.
+    command: ["start", "--optimized", "--http-enabled=true", "--hostname-strict=false", "--import-realm", "--vault-dir=/opt/keycloak/vault"]
     environment:
       # KEYCLOAK_ADMIN/PASSWORD par défaut "admin"/"admin" conservés en
       # fallback pour ne pas casser l'accès local existant, mais ce couple
@@ -178,12 +172,7 @@ services:
       # aussi passée à `kc.sh build` dans keycloak/Dockerfile.
       KC_HEALTH_ENABLED: "true"
     # Ni curl ni wget dans l'image : requête HTTP en bash pur (/dev/tcp).
-    # "$$" : un "$" littéral pour Compose. start_period long : "start-dev"
-    # reconstruit la configuration de Keycloak à chaque démarrage (mesuré
-    # jusqu'à 6,5 min, plus 1 à 2,5 min de démarrage, soit près de 9 min
-    # au total sous Docker Desktop avec 4 CPU). Un échec pendant start_period ne compte pas, et le premier
-    # succès rend le service "healthy" tout de suite : une marge large ne
-    # retarde rien.
+    # "$$" : un "$" littéral pour Compose.
     healthcheck:
       test:
         - CMD
@@ -196,7 +185,8 @@ services:
       interval: 15s
       timeout: 5s
       retries: 5
-      start_period: 900s
+      # Environ 2 fois le temps mesuré (59 s jusqu'à "healthy").
+      start_period: 120s
     # Joignable par le navigateur (redirigé ici pour le login OIDC), mais
     # publié sur 127.0.0.1 seulement : en dev, seul le navigateur de cette
     # machine en a besoin, et ce port sert aussi la console admin (/admin)
@@ -419,49 +409,12 @@ services:
     restart: "no"
 
 ## ============================================================================
-## KEYCLOAK — passage de "start-dev" à "start" (mode production)
+## KEYCLOAK — dev et prod
 ## ============================================================================
-## Documenté ici volontairement SANS être appliqué : le choix dépend de
-## l'hébergement retenu (nom de domaine réel, qui termine le TLS — reverse
-## proxy/load balancer de l'hébergeur ou Keycloak lui-même). Voir audit
-## sécurité pour le contexte complet.
-##
-## Ce que "start-dev" fait EN PLUS de "start" (donc à retirer/adapter) :
-##   - Cache désactivé (pas de cluster, pas de perf de prod)
-##   - HTTP en clair autorisé sans avertissement (KC_HTTP_ENABLED: "true"
-##     actuellement) — "start" exige HTTPS par défaut sauf configuration
-##     explicite contraire
-##   - Rechargement à chaud de certaines configs — pas souhaitable en prod
-##   - Bannière "development mode" visible dans les logs et l'admin console
-##
-## Étapes pour passer en "start" :
-##   1. command: ["start", "--import-realm"] (ou retirer --import-realm après
-##      le premier démarrage — un import répété à chaque redémarrage n'est
-##      utile qu'en dev/CI).
-##   2. TLS — deux options selon l'hébergeur :
-##      a) Keycloak termine lui-même le TLS : fournir KC_HTTPS_CERTIFICATE_FILE
-##         / KC_HTTPS_CERTIFICATE_KEY_FILE (certificat réel, pas auto-signé,
-##         ex. Let's Encrypt) et retirer KC_HTTP_ENABLED.
-##      b) Un reverse proxy (nginx, Caddy, load balancer de l'hébergeur...)
-##         termine le TLS en amont : garder KC_HTTP_ENABLED mais ajouter
-##         KC_PROXY_HEADERS: "xforwarded" (ou "forwarded" selon le proxy) pour
-##         que Keycloak fasse confiance aux en-têtes X-Forwarded-* plutôt que
-##         de croire que la connexion entrante est en clair.
-##   3. Hostname — KC_HOSTNAME_STRICT: "false" actuel permet à Keycloak de
-##      deviner le hostname depuis la requête (pratique en dev avec
-##      keycloak.local, dangereux en prod : un attaquant peut forger un Host
-##      header et obtenir des liens/redirections empoisonnés). En prod :
-##        KC_HOSTNAME_STRICT: "true"
-##        KC_HOSTNAME: <domaine public réel, ex. auth.educi-platform.ci>
-##      et FAIRE CORRESPONDRE ce domaine à KEYCLOAK_ISSUER côté gateway/
-##      frontend (sinon la validation JWT échoue — l'issuer doit matcher
-##      exactement) et à la config OIDC du realm.
-##   4. Séparer la console admin (/admin) du trafic public si l'hébergeur le
-##      permet — ex. règle de reverse proxy qui bloque /admin/* sauf depuis
-##      un réseau interne/VPN, en complément (pas en remplacement) d'un vrai
-##      mot de passe admin fort (voir KEYCLOAK_ADMIN_PASSWORD plus haut).
-##   5. KC_DB_URL pointe vers le Postgres partagé du docker-compose ; en prod,
-##      envisager une base dédiée à Keycloak (séparation des risques — un
-##      compromis applicatif chat/auth-service n'expose pas alors les
-##      données d'identité).
+## Dev (ce fichier) : cible "dev" de keycloak/Dockerfile, "start --optimized",
+## HTTP en clair et hostname non strict, sur 127.0.0.1 seulement.
+## Prod (docker-compose.prod.yml) : cible "prod", "start", TLS terminé par
+## Caddy, KC_HOSTNAME_STRICT "true", console admin fermée (Caddyfile).
+## Reste à faire en prod : une base dédiée à Keycloak (I15), pour qu'une
+## compromission de chat-service ou d'auth-service n'expose pas les identités.
 ## ============================================================================
