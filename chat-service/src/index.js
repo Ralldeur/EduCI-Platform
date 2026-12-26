@@ -10,6 +10,7 @@ import { streamAIResponse, generateJSON } from "./groqClient.js";
 import { buildCurriculumContext, getCycle, IVORIAN_EXAMS } from "./curriculum.js";
 import { verifyChecks } from "./mathCheck.js";
 import { formatRationalDecomposition, normalizeCorrection, normalizeExercises } from "./exerciseText.js";
+import { readInternalToken, requireInternalToken } from "./internalAuth.js";
 import { acidBaseTitrationGuidance } from "./exercisePromptRules.js";
 import {
   parseExerciseCount, parseGradeLevel, parseImage, parseMode, parseSubject,
@@ -18,6 +19,13 @@ import {
 
 const app = express();
 const PORT = process.env.PORT || 8082;
+
+app.get("/health", (_req, res) => {
+  res.json({ status: "UP" });
+});
+
+// Tout sauf /health exige le secret du gateway, avant même de lire le corps.
+app.use(requireInternalToken(readInternalToken()));
 
 // Taille du corps JSON (I13) : 5 Mo seulement là où l'élève peut joindre une
 // photo (base64, voir MAX_IMAGE_BYTES), 100 Ko partout ailleurs. Le premier
@@ -32,10 +40,6 @@ app.use((err, _req, res, next) => {
     return res.status(413).json({ error: "Envoi trop volumineux — réessaie avec une photo plus légère ou un texte plus court." });
   }
   next(err);
-});
-
-app.get("/health", (_req, res) => {
-  res.json({ status: "UP" });
 });
 
 // Le gateway a déjà validé le JWT et injecté ces headers (voir gateway/src/auth.js).

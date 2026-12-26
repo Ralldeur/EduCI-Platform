@@ -21,8 +21,8 @@ const jwks = createRemoteJWKSet(new URL(JWKS_URL));
 /**
  * Vérifie le JWT Bearer, puis attache l'identité de l'utilisateur en headers
  * internes (x-user-id, x-user-email, x-user-roles, x-user-firstname) transmis
- * aux services en aval. Ceux-ci font confiance à ces headers car ils ne sont
- * accessibles qu'à l'intérieur du réseau Docker (jamais exposés au client).
+ * aux services en aval. Ceux-ci n'acceptent ces headers qu'accompagnés du
+ * secret partagé x-internal-token, ajouté par serviceProxy.js.
  */
 export async function requireAuth(req, res, next) {
   const authHeader = req.headers.authorization || "";

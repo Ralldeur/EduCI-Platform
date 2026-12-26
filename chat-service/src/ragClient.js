@@ -1,3 +1,5 @@
+import { INTERNAL_TOKEN_HEADER } from "./internalAuth.js";
+
 const ML_SERVICE_URL = process.env.ML_SERVICE_URL || "http://ml-service:8086";
 
 /**
@@ -22,7 +24,10 @@ export async function searchRag(query, { subject, gradeLevel, docType, topK = 5 
   try {
     const res = await fetch(`${ML_SERVICE_URL}/rag/search`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: {
+        "Content-Type": "application/json",
+        [INTERNAL_TOKEN_HEADER]: process.env.INTERNAL_SERVICE_TOKEN ?? "",
+      },
       body: JSON.stringify({ query, subject, gradeLevel, docType, topK }),
     });
 

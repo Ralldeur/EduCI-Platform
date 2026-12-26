@@ -1,10 +1,11 @@
 import express from "express";
-import { createProxyMiddleware } from "http-proxy-middleware";
 import { requireAuth } from "./auth.js";
 import { chatRateLimits } from "./rateLimit.js";
+import { readInternalToken, serviceProxy } from "./serviceProxy.js";
 
 const app = express();
 const PORT = process.env.PORT || 8000;
+const INTERNAL_TOKEN = readInternalToken();
 
 // En-têtes de sécurité HTTP de base (pas de dépendance helmet ajoutée pour
 // si peu). Volontairement pas de Content-Security-Policy ici : une CSP mal
@@ -30,29 +31,20 @@ app.get("/health", (_req, res) => {
 app.use(
   "/api/auth",
   requireAuth,
-  createProxyMiddleware({
-    target: process.env.AUTH_SERVICE_URL || "http://auth-service:8081",
-    changeOrigin: true,
-  })
+  serviceProxy(process.env.AUTH_SERVICE_URL || "http://auth-service:8081", INTERNAL_TOKEN)
 );
 
 app.use(
   "/api/chat",
   requireAuth,
   chatRateLimits(),
-  createProxyMiddleware({
-    target: process.env.CHAT_SERVICE_URL || "http://chat-service:8082",
-    changeOrigin: true,
-  })
+  serviceProxy(process.env.CHAT_SERVICE_URL || "http://chat-service:8082", INTERNAL_TOKEN)
 );
 
 app.use(
   "/api/ml",
   requireAuth,
-  createProxyMiddleware({
-    target: process.env.ML_SERVICE_URL || "http://ml-service:8086",
-    changeOrigin: true,
-  })
+  serviceProxy(process.env.ML_SERVICE_URL || "http://ml-service:8086", INTERNAL_TOKEN)
 );
 
 app.listen(PORT, () => {

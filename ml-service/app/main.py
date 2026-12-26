@@ -1,3 +1,4 @@
+import hmac
 import logging
 import os
 import time
@@ -5,6 +6,7 @@ import uuid
 from contextlib import asynccontextmanager
 
 from fastapi import BackgroundTasks, FastAPI, Form, HTTPException, Request, UploadFile
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 from rag.extract import extract_text
@@ -17,6 +19,11 @@ OLLAMA_URL = os.getenv("OLLAMA_URL", "http://ollama:11434")
 # relance le conteneur (restart: unless-stopped).
 QDRANT_STARTUP_TIMEOUT = float(os.getenv("QDRANT_STARTUP_TIMEOUT", "60"))
 QDRANT_RETRY_INTERVAL = 2.0
+
+# Secret partagé avec le gateway et chat-service (I8), voir
+# chat-service/src/internalAuth.js.
+INTERNAL_SERVICE_TOKEN = os.getenv("INTERNAL_SERVICE_TOKEN", "")
+INTERNAL_TOKEN_MIN_LENGTH = 32
 
 logger = logging.getLogger("uvicorn.error")
 pipeline: RagPipeline | None = None
@@ -56,11 +63,27 @@ async def lifespan(_app: FastAPI):
     # lent à démarrer ne fait pas planter l'import. Bloquant, mais aucune
     # requête n'est servie avant la fin du démarrage de toute façon.
     global pipeline
+    if len(INTERNAL_SERVICE_TOKEN) < INTERNAL_TOKEN_MIN_LENGTH:
+        raise RuntimeError(
+            f"INTERNAL_SERVICE_TOKEN absent ou trop court ({INTERNAL_TOKEN_MIN_LENGTH} caractères minimum), voir .env.example"
+        )
     pipeline = _connect_pipeline()
     yield
 
 
 app = FastAPI(title="EduCI ML Service", lifespan=lifespan)
+
+
+@app.middleware("http")
+async def require_internal_token(request: Request, call_next):
+    """Tout sauf /health exige le secret du gateway (comparaison à temps
+    constant) : x-user-roles n'est fiable que venant de lui."""
+    if request.url.path != "/health":
+        received = request.headers.get("x-internal-token", "")
+        if not hmac.compare_digest(received.encode("utf-8"), INTERNAL_SERVICE_TOKEN.encode("utf-8")):
+            return JSONResponse({"detail": "Appel interne non autorisé"}, status_code=401)
+    return await call_next(request)
+
 
 VALID_DOC_TYPES = {"cours", "exercice", "oeuvre", "correction"}
 
@@ -90,6 +113,7 @@ def require_admin(request: Request) -> None:
     """Vérifie le rôle ROLE_ADMIN via le header x-user-roles, injecté par le
     gateway à partir du JWT vérifié (voir gateway/src/auth.js) — ml-service
     n'a lui-même aucune vérification de JWT, il fait confiance à ce header
+    (garanti par le secret partagé, voir require_internal_token)
     exactement comme chat-service (voir isAdmin() dans chat-service/src/
     index.js). Sans ce garde-fou, n'importe quel utilisateur authentifié
     (pas seulement un admin) pouvait ingérer/supprimer des documents RAG ou

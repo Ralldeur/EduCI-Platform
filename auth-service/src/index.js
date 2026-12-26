@@ -2,18 +2,21 @@ import "dotenv/config";
 import express from "express";
 import { pool, initSchema } from "./db.js";
 import { asyncHandler, errorHandler } from "./asyncHandler.js";
+import { readInternalToken, requireInternalToken } from "./internalAuth.js";
 
 const app = express();
 const PORT = process.env.PORT || 8081;
-
-app.use(express.json());
 
 app.get("/health", (_req, res) => {
   res.json({ status: "UP" });
 });
 
-// Le gateway a déjà validé le JWT et injecté ces headers — on ne revalide
-// pas ici, on fait confiance au réseau interne Docker.
+// Tout sauf /health exige le secret du gateway, avant même de lire le corps.
+app.use(requireInternalToken(readInternalToken()));
+app.use(express.json());
+
+// Le gateway a déjà validé le JWT et injecté ces headers ; le secret vérifié
+// ci-dessus prouve que la requête vient bien de lui.
 function identity(req) {
   return {
     userId: req.headers["x-user-id"],

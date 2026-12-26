@@ -111,6 +111,9 @@ chmod 644 keycloak/vault/*
 
 - [ ] `.env` rempli avec toutes les valeurs (pas de `REMPLIR_DEPUIS_BITWARDEN` restant)
 - [ ] `.env` contient `DOMAIN` et `ACME_EMAIL` (obligatoires : `docker compose` refuse de démarrer sans eux ; pas d'adresse en `example.com`, refusée par Let's Encrypt)
+- [ ] `.env` contient `INTERNAL_SERVICE_TOKEN` (**nouvelle variable obligatoire**, lot 6 : `docker compose` refuse de démarrer sans elle).
+      32 caractères minimum, valeur propre à la prod, à générer avec `openssl rand -hex 32` et à enregistrer dans Bitwarden.
+      Pour la changer : modifier `.env` puis `up -d gateway auth-service chat-service ml-service` (les quatre ensemble)
 - [ ] `keycloak/vault/educi_smtppassword` et `educi_adminclientsecret` présents, sans `\n` final
 - [ ] `chmod 644` appliqué sur les deux fichiers vault
 - [ ] `keycloak/realm-prod.json` présent (fourni dans le repo, sans eleve.demo/admin.demo)
@@ -149,6 +152,9 @@ docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d
       - `azp=...` → le token ne vient pas du client `educi-frontend`
 - [ ] Realm : `docker compose -f docker-compose.yml -f docker-compose.prod.yml --profile manual run --rm keycloak-sync-realm`
       affiche `I17 ✅`, `I9 ✅` (`pkce=S256, directAccessGrants=false`) et `I7 ✅` (`audience=educi-backend`)
+- [ ] Services internes fermés : `docker run --rm --network educi_app alpine:3.20 wget -S -q -O - --header 'x-user-roles: ROLE_ADMIN' http://chat-service:8082/admin/stats`
+      → `401` (préfixe du réseau : `docker network ls | grep _app`)
+- [ ] `docker-compose.debug.yml` n'est **jamais** utilisé en prod (il publie des ports et annule le cloisonnement des réseaux)
 - [ ] Navigateur : accepter le certificat auto-signé (staging) et vérifier l'affichage
 - [ ] Console admin bloquée : `curl -k -o /dev/null -w '%{http_code}' https://auth.educi-platform.com/admin/` → `404`
       depuis une IP autre que `ADMIN_ALLOWED_IP` (même test pour `/realms/master/`). Pour administrer :

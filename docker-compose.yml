@@ -230,6 +230,10 @@ services:
       AUTH_SERVICE_URL: http://auth-service:8081
       CHAT_SERVICE_URL: http://chat-service:8082
       ML_SERVICE_URL: http://ml-service:8086
+      # Secret envoyé aux services internes (en-tête x-internal-token), qui
+      # refusent tout appel sans lui (401). Vide : le gateway et les services
+      # refusent de démarrer. Voir .env.example.
+      INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:-}
     depends_on:
       keycloak: { condition: service_healthy }
     restart: unless-stopped
@@ -246,6 +250,7 @@ services:
     build: ./auth-service
     container_name: educi-auth-service
     environment:
+      INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:-}
       DATABASE_URL: postgresql://educi_admin:${POSTGRES_PASSWORD:-educi_admin_pwd}@postgres:5432/educi_db
       KEYCLOAK_ISSUER: http://keycloak.local:8080/realms/educi
       KEYCLOAK_JWKS: http://keycloak:8080/realms/educi/protocol/openid-connect/certs
@@ -259,6 +264,7 @@ services:
     build: ./chat-service
     container_name: educi-chat-service
     environment:
+      INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:-}
       DATABASE_URL: postgresql://educi_admin:${POSTGRES_PASSWORD:-educi_admin_pwd}@postgres:5432/educi_db
       GROQ_API_KEY: ${GROQ_API_KEY:-}
       # Plafond TPM (tokens/minute) que groqClient.js utilise pour calculer
@@ -287,6 +293,7 @@ services:
     build: ./ml-service
     container_name: educi-ml-service
     environment:
+      INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:-}
       QDRANT_URL: http://qdrant:6333
       OLLAMA_URL: http://ollama:11434
     depends_on:
