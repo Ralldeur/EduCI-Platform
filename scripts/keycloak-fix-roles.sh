@@ -83,6 +83,15 @@ api_get() {
   curl -s -X GET "$KEYCLOAK/admin/realms/$REALM$1" -H "Authorization: Bearer $TOKEN"
 }
 
+# Depuis Keycloak 26.8.2, l'API Admin refuse les tokens sans le scope
+# kc-admin-api (absent d'un realm créé avant cette version).
+STATUS=$(curl -s -o /dev/null -w '%{http_code}' "$KEYCLOAK/admin/realms/$REALM/clients?clientId=account" -H "Authorization: Bearer $TOKEN")
+if [ "$STATUS" != "200" ]; then
+  echo "❌ [keycloak-fix-roles] API Admin refusée à $CLIENT_ID (HTTP $STATUS)."
+  [ "$STATUS" = "401" ] && echo "   Lancer une fois : docker compose --profile manual run --rm keycloak-sync-realm"
+  exit 1
+fi
+
 # 2. Résoudre le client interne "account" et les deux rôles requis.
 ACCOUNT_CLIENT_ID=$(api_get "/clients?clientId=account" | jq -r '.[0].id // empty')
 if [ -z "$ACCOUNT_CLIENT_ID" ]; then

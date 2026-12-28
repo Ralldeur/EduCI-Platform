@@ -142,16 +142,18 @@ docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d
 - [ ] Test frontend : `curl -k https://educi-platform.com` → HTML retourné (200)
 - [ ] Test Keycloak : `curl -k https://auth.educi-platform.com/realms/educi` → JSON issuer (200)
 - [ ] Issuer : le JSON ci-dessus contient `"issuer":"https://auth.educi-platform.com/realms/educi"` (sans `:8080`, en `https`) —
-      sinon le gateway rejettera tous les tokens (voir `KC_HOSTNAME_URL` dans docker-compose.prod.yml)
+      sinon le gateway rejettera tous les tokens (voir `KC_HOSTNAME` dans docker-compose.prod.yml)
 - [ ] Token réel (`iss` + `aud`) : se connecter dans le navigateur, envoyer un message de chat, puis
       `docker logs educi-gateway 2>&1 | grep -E "JWT (invalide|refusé)"` doit être **vide**. Sinon :
-      - `unexpected "iss" claim value` → `iss` du token ≠ `KEYCLOAK_ISSUER` du gateway (revoir `KC_HOSTNAME_URL`)
+      - `unexpected "iss" claim value` → `iss` du token ≠ `KEYCLOAK_ISSUER` du gateway (revoir `KC_HOSTNAME`)
       - `unexpected "aud" claim value` → mapper `educi-backend-audience` absent du client `educi-frontend`
         (realm importé avant ce mapper : lancer
         `docker compose -f docker-compose.yml -f docker-compose.prod.yml --profile manual run --rm keycloak-sync-realm`)
       - `azp=...` → le token ne vient pas du client `educi-frontend`
 - [ ] Realm : `docker compose -f docker-compose.yml -f docker-compose.prod.yml --profile manual run --rm keycloak-sync-realm`
       affiche `I17 ✅`, `I9 ✅` (`pkce=S256, directAccessGrants=false`) et `I7 ✅` (`audience=educi-backend`)
+      et, pour une base créée avec Keycloak 24, `I2` (scope `kc-admin-api`, champs `grade_level`/`bac_series`) :
+      sans cette étape, `/admin/users` et `keycloak-fix-roles` échouent. Inutile sur une base neuve
 - [ ] Services internes fermés : `docker run --rm --network educi_app alpine:3.20 wget -S -q -O - --header 'x-user-roles: ROLE_ADMIN' http://chat-service:8082/admin/stats`
       → `401` (préfixe du réseau : `docker network ls | grep _app`)
 - [ ] `docker-compose.debug.yml` n'est **jamais** utilisé en prod (il publie des ports et annule le cloisonnement des réseaux)
@@ -213,7 +215,8 @@ Dans Keycloak (realm `educi`) :
 
 ## 9. Vérifications finales
 
-- [ ] **Inscription complète** : créer un compte test → email reçu dans la boîte → lien cliqué → compte vérifié → connexion OK
+- [ ] **Inscription complète** : créer un compte test → email reçu dans la boîte → lien cliqué → choix du mot de passe → connexion OK
+      (Keycloak 26 demande le mot de passe après la vérification de l'email, pas dans le formulaire)
 - [ ] **Connexion / déconnexion** : cycle complet fonctionne
 - [ ] **Chat** : envoyer un message → réponse IA reçue (streaming SSE OK)
 - [ ] **Exercices** : générer / corriger / révéler réponse

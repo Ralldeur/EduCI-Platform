@@ -1,5 +1,22 @@
 # Keycloak — realm `educi`
 
+## Monter de version
+
+Version épinglée par digest dans `Dockerfile` (26.8.4). La base est migrée au
+premier démarrage, **sans retour arrière possible** : revenir à l'ancienne
+version impose de restaurer une sauvegarde.
+
+1. `bash scripts/backup-db.sh`, puis `bash scripts/restore-db.sh --verifier <fichier>`.
+2. Lire le guide de migration (<https://www.keycloak.org/docs/latest/upgrading/>),
+   changer la version et le digest, `docker compose build keycloak`, `up -d keycloak`.
+3. `docker compose --profile manual run --rm keycloak-sync-realm`, puis vérifier
+   connexion, `/admin/users`, `/settings` et une inscription.
+
+Dépendances à surveiller : scope `basic` sur `educi-frontend` (claim `sub`),
+scope `kc-admin-api` sur `educi-admin-service` (API Admin), `grade_level` et
+`bac_series` déclarés dans le profil utilisateur. « Full scope allowed »,
+encore actif sur nos clients, est déprécié (avertissement dans les journaux).
+
 ## Comptes de démo (dev uniquement)
 
 `realm-export.json` (realm du **dev**) définit deux comptes applicatifs,
@@ -189,11 +206,8 @@ clair serait exactement le même problème que les comptes de démo plus haut.
   `educi_smtppassword` pour la clé `smtppassword` référencée par
   `${vault.smtppassword}` — Keycloak préfixe automatiquement avec le nom du
   realm courant à la résolution.
-- Activé via `--vault=file --vault-dir=/opt/keycloak/vault` dans la commande
-  `keycloak` de `docker-compose.yml` (voir le commentaire à cet endroit pour
-  le détail du piège rencontré : le `--vault=file` au *build* seul, dans
-  `keycloak/Dockerfile`, ne suffisait pas de façon fiable — il faut aussi le
-  repasser au *démarrage*).
+- Activé par `--vault=file` au *build* (`keycloak/Dockerfile`) et
+  `--vault-dir=/opt/keycloak/vault` au démarrage (`docker-compose.yml`).
 
 ### Pour changer le mot de passe SMTP (rotation, nouveau compte Brevo...)
 
@@ -259,8 +273,7 @@ Dans l'ordre :
    IP bloquée...).
 2. `docker exec educi-keycloak /opt/keycloak/bin/kc.sh show-config | grep vault`
    — doit afficher `kc.vault = file`. Si absent, le provider de vault n'est
-   pas actif malgré `--vault=file` dans la commande : redémarrer le
-   conteneur suffit généralement (voir commentaire dans `docker-compose.yml`).
+   pas actif : reconstruire l'image (`docker compose build keycloak`).
 3. Vérifier que `keycloak/vault/educi_smtppassword` existe bien et que sa
    taille en octets correspond exactement à la longueur du mot de passe
    (`wc -c` — un octet de trop = retour à la ligne parasite).

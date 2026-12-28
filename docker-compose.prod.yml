@@ -4,7 +4,7 @@
 ##
 ## Ne contient QUE les différences avec docker-compose.yml (dev local) :
 ##   - Caddy en reverse proxy (ports 80/443 publiés, Let's Encrypt auto)
-##   - Keycloak en mode "start" (prod), hostname strict = auth.DOMAIN
+##   - Keycloak : hostname fixé à https://auth.DOMAIN
 ##   - HTTPS interne uniquement derrière Caddy (KC_HTTP_ENABLED + KC_PROXY_HEADERS=xforwarded)
 ##   - Frontend & Keycloak NON exposés directement (ports 3000/8080 retirés via !reset)
 ##   - KEYCLOAK_ISSUER public (https://auth.DOMAIN) pour validation 'iss' ;
@@ -53,46 +53,32 @@ services:
     networks: [edge]
 
   # ---------- IDENTITY (Keycloak) ----------
+  # Image et commande : celles de docker-compose.yml. Le realm est importé au
+  # 1er démarrage ; --import-realm est sans effet sur les suivants.
   keycloak:
-    build:
-      target: prod
-    # "start" (sans --optimized) reconstruit la configuration à chaque
-    # démarrage : garder une marge longue ici, contrairement au dev.
+    # Marge pour le premier démarrage (création de la base) et pour les
+    # migrations de base lors d'une montée de version.
     healthcheck:
       start_period: 900s
-    # "start" (prod) au lieu de "start-dev" : cache activé, pas de rechargement à chaud.
-    # Le realm est importé au 1er démarrage (volume vierge sur ce serveur) ;
-    # --import-realm est un no-op silencieux sur les démarrages suivants.
-    # Keycloak 24 utilise ENCORE le système de hostname v1 (le v2 n'est le défaut
-    # qu'à partir de Keycloak 25) : KC_HOSTNAME_URL / KC_HOSTNAME_ADMIN_URL y sont
-    # donc les options actives, pas des options ignorées. À revoir en cas de
-    # montée de version (v2 : KC_HOSTNAME=https://auth.DOMAIN, KC_HOSTNAME_ADMIN).
-    command: ["start", "--vault=file", "--import-realm", "--vault-dir=/opt/keycloak/vault"]
     environment:
       # Lu par Keycloak à l'import du realm : keycloak/realm-prod.json référence
       # ${DOMAIN} (redirectUris, webOrigins, smtpServer.from) — Keycloak remplace
       # ces placeholders par les variables d'environnement du conteneur au moment
       # de --import-realm. Sans cette variable, le placeholder resterait tel quel.
       DOMAIN: ${DOMAIN:?DOMAIN est requis (ex. educi-platform.com)}
-      # URL publique complète (schéma + hôte + port implicite 443) — hostname v1.
-      # Contrairement à KC_HOSTNAME (hôte seul), elle fige aussi le schéma et le
-      # port : l'"iss" des tokens vaut https://auth.DOMAIN/realms/educi même
-      # quand le frontend les obtient en interne via http://keycloak:8080
-      # (sinon risque d'iss en http ou :8080, rejeté par le gateway).
-      # Remplace les valeurs dev (http://keycloak.local:8080) de docker-compose.yml.
-      KC_HOSTNAME_URL: https://auth.${DOMAIN}
-      KC_HOSTNAME_ADMIN_URL: https://auth.${DOMAIN}
-      # KC_HOSTNAME_STRICT: "true" empêche le poisonnage via Host header.
-      KC_HOSTNAME_STRICT: "true"
-      KC_HOSTNAME_STRICT_BACKCHANNEL: "true"
+      # URL publique complète : fixe le schéma, l'hôte et le port. L'"iss" des
+      # tokens vaut https://auth.DOMAIN/realms/educi même quand le frontend les
+      # obtient en interne via http://keycloak:8080, et l'en-tête Host reçu
+      # n'est jamais utilisé. Remplace la valeur dev de docker-compose.yml.
+      KC_HOSTNAME: https://auth.${DOMAIN}
       # HTTPS terminé par Caddy en amont → Keycloak reçoit du HTTP interne.
-      # KC_PROXY_HEADERS=xforwarded (Keycloak 24+) : fait confiance à X-Forwarded-Proto/Host
+      # KC_PROXY_HEADERS=xforwarded : fait confiance à X-Forwarded-Proto/Host
       # envoyés par Caddy pour générer des liens HTTPS corrects (issuer, emails, redirections).
       KC_HTTP_ENABLED: "true"
       KC_PROXY_HEADERS: "xforwarded"
       # Compte admin du realm "master" : obligatoire en prod (le défaut "admin"
       # de docker-compose.yml est trivial et public).
-      KEYCLOAK_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:?KEYCLOAK_ADMIN_PASSWORD est requis en production}
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:?KEYCLOAK_ADMIN_PASSWORD est requis en production}
       # Mot de passe Postgres : obligatoire en prod (le défaut de
       # docker-compose.yml est un mot de passe de dev, public).
       KC_DB_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD est requis en production}

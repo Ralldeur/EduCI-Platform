@@ -136,23 +136,21 @@ services:
     restart: "no"
 
   # ---------- IDENTITY ----------
-  # Image construite avec les options du dev (cible "dev" de
-  # keycloak/Dockerfile), puis démarrée en "start --optimized" : pas de
-  # reconstruction à chaque démarrage. La prod a sa propre cible et sa propre
-  # commande (voir docker-compose.prod.yml).
+  # Les options de build sont fixées dans keycloak/Dockerfile (même image en
+  # dev et en prod), puis "start --optimized" : pas de reconstruction à
+  # chaque démarrage.
   keycloak:
-    build:
-      context: ./keycloak
-      target: dev
+    build: ./keycloak
     container_name: educi-keycloak
     # --vault-dir : voir keycloak/vault/ (secrets référencés via ${vault.xxx}
     # dans la config du realm, ex. mot de passe SMTP — voir keycloak/README.md
     # pour le détail : convention de nommage, comment en ajouter un nouveau).
     # Jamais en clair dans realm-export.json, qui est suivi par git.
     #
-    # Les options de BUILD (--vault=file, --db, --health-enabled, --cache)
-    # sont dans keycloak/Dockerfile : --optimized les refuse ici.
-    command: ["start", "--optimized", "--http-enabled=true", "--hostname-strict=false", "--import-realm", "--vault-dir=/opt/keycloak/vault"]
+    # Les options de BUILD (--vault=file, --db, --health-enabled) sont dans
+    # keycloak/Dockerfile : --optimized les refuse ici. --cache=local : une
+    # seule instance, pas de cluster.
+    command: ["start", "--optimized", "--cache=local", "--import-realm", "--vault-dir=/opt/keycloak/vault"]
     environment:
       # KEYCLOAK_ADMIN/PASSWORD par défaut "admin"/"admin" conservés en
       # fallback pour ne pas casser l'accès local existant, mais ce couple
@@ -162,31 +160,24 @@ services:
       # compte admin du realm "master" : changer la variable seule ne suffit
       # pas sur une instance déjà démarrée, il faut aussi changer le mot de
       # passe depuis la console admin (ou re-créer le volume).
-      KEYCLOAK_ADMIN: ${KEYCLOAK_ADMIN:-admin}
-      KEYCLOAK_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:-admin}
-      KC_DB: postgres
+      KC_BOOTSTRAP_ADMIN_USERNAME: ${KEYCLOAK_ADMIN:-admin}
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:-admin}
       KC_DB_URL: jdbc:postgresql://postgres:5432/educi_db
       KC_DB_USERNAME: educi_admin
       KC_DB_PASSWORD: ${POSTGRES_PASSWORD:-educi_admin_pwd}
-      KC_HOSTNAME_STRICT: "false"
-      KC_HOSTNAME_STRICT_BACKCHANNEL: "false"
-      KC_HOSTNAME_URL: "http://keycloak.local:8080"
-      KC_HOSTNAME_ADMIN_URL: "http://keycloak.local:8080"
+      # URL complète : fixe l'"iss" des tokens, y compris pour les appels
+      # internes par http://keycloak:8080.
+      KC_HOSTNAME: "http://keycloak.local:8080"
       KC_HTTP_ENABLED: "true"
-      # Endpoints /health/ready et /health/live (healthcheck ci-dessous).
-      # Keycloak 24 les sert sur le port principal 8080 : le port de
-      # management 9000 n'existe qu'à partir de Keycloak 25. Option de build,
-      # aussi passée à `kc.sh build` dans keycloak/Dockerfile.
-      KC_HEALTH_ENABLED: "true"
-    # Ni curl ni wget dans l'image : requête HTTP en bash pur (/dev/tcp).
-    # "$$" : un "$" littéral pour Compose.
+    # Ni curl ni wget dans l'image : requête HTTP en bash pur (/dev/tcp), sur
+    # le port de management. "$$" : un "$" littéral pour Compose.
     healthcheck:
       test:
         - CMD
         - bash
         - -c
         - >-
-          exec 3<>/dev/tcp/127.0.0.1/8080 &&
+          exec 3<>/dev/tcp/127.0.0.1/9000 &&
           printf 'GET /health/ready HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n' >&3 &&
           read -r status <&3 && [[ "$$status" == *" 200 "* ]]
       interval: 15s
@@ -196,8 +187,8 @@ services:
       start_period: 120s
     # Joignable par le navigateur (redirigé ici pour le login OIDC), mais
     # publié sur 127.0.0.1 seulement : en dev, seul le navigateur de cette
-    # machine en a besoin, et ce port sert aussi la console admin (/admin)
-    # et /health. Les autres conteneurs passent par le réseau docker
+    # machine en a besoin, et ce port sert aussi la console admin (/admin).
+    # Les autres conteneurs passent par le réseau docker
     # (keycloak:8080). En prod, aucun port publié : Caddy est devant
     # (voir docker-compose.prod.yml et le Caddyfile).
     ports: ["127.0.0.1:8080:8080"]
@@ -419,10 +410,10 @@ services:
 ## ============================================================================
 ## KEYCLOAK — dev et prod
 ## ============================================================================
-## Dev (ce fichier) : cible "dev" de keycloak/Dockerfile, "start --optimized",
-## HTTP en clair et hostname non strict, sur 127.0.0.1 seulement.
-## Prod (docker-compose.prod.yml) : cible "prod", "start", TLS terminé par
-## Caddy, KC_HOSTNAME_STRICT "true", console admin fermée (Caddyfile).
+## Même image et même commande ("start --optimized") dans les deux cas.
+## Dev (ce fichier) : HTTP en clair, sur 127.0.0.1 seulement.
+## Prod (docker-compose.prod.yml) : TLS terminé par Caddy, console admin
+## fermée (Caddyfile).
 ## Reste à faire en prod : une base dédiée à Keycloak (I15), pour qu'une
 ## compromission de chat-service ou d'auth-service n'expose pas les identités.
 ## ============================================================================

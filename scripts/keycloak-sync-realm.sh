@@ -16,6 +16,12 @@
 #         reste actif : le conteneur bootstrap en dépend.
 #   I7  - client educi-frontend : mapper d'audience "educi-backend" dans
 #         l'access token (vérifié par gateway/src/auth.js).
+#   I2  - client educi-admin-service : scope "kc-admin-api". Depuis Keycloak
+#         26.8.2, l'API Admin refuse (401) tout token sans l'audience ajoutée
+#         par ce scope : sans lui, /admin/users et keycloak-fix-roles sont en
+#         panne. Et profil utilisateur : grade_level et bac_series déclarés
+#         (lecture et écriture admin), sinon l'API Admin de Keycloak 26 ne les
+#         renvoie plus. À lancer une fois après la montée depuis Keycloak 24.
 #
 # Avant toute écriture, le script LISTE (noms seulement) les comptes qui
 # n'ont aucun rôle ROLE_* — il ne les modifie pas. Ceux qui portent déjà
@@ -36,6 +42,8 @@ REALM="educi"
 FRONTEND_CLIENT="educi-frontend"
 AUDIENCE_CLIENT="educi-backend"
 AUDIENCE_MAPPER="educi-backend-audience"
+ADMIN_CLIENT="educi-admin-service"
+ADMIN_API_SCOPE="kc-admin-api"
 PROFILE="${REALM_PROFILE:-dev}"
 ADMIN_USER="${KEYCLOAK_ADMIN:-}"
 ADMIN_PASS="${KEYCLOAK_ADMIN_PASSWORD:-}"
@@ -125,7 +133,35 @@ else
   log "I7  🔧 mapper $AUDIENCE_MAPPER ajouté."
 fi
 
-# --- 4. État final -----------------------------------------------------------
+# --- 4. I2 : scope kc-admin-api sur educi-admin-service ----------------------
+SCOPE_ID=$(api GET "/client-scopes" | jq -r --arg n "$ADMIN_API_SCOPE" '.[] | select(.name == $n) | .id')
+SID=$(api GET "/clients?clientId=$ADMIN_CLIENT" | jq -r '.[0].id // empty')
+if [ -z "$SCOPE_ID" ]; then
+  log "I2  ✅ scope $ADMIN_API_SCOPE absent de ce Keycloak (antérieur à 26.8.2) : rien à faire."
+elif [ -z "$SID" ]; then
+  log "❌ client $ADMIN_CLIENT introuvable"; exit 1
+elif api GET "/clients/$SID/default-client-scopes" | jq -e --arg n "$ADMIN_API_SCOPE" 'any(.[]; .name == $n)' >/dev/null; then
+  log "I2  ✅ scope $ADMIN_API_SCOPE déjà présent sur $ADMIN_CLIENT."
+else
+  api PUT "/clients/$SID/default-client-scopes/$SCOPE_ID" >/dev/null || exit 1
+  log "I2  🔧 scope $ADMIN_API_SCOPE ajouté à $ADMIN_CLIENT."
+fi
+
+# --- 5. I2 : grade_level / bac_series déclarés dans le profil utilisateur ----
+USER_PROFILE=$(api GET "/users/profile") || exit 1
+NEW_PROFILE=$(echo "$USER_PROFILE" | jq -c '
+  def declare($n; $d): if any(.attributes[]; .name == $n) then . else
+    .attributes += [{name: $n, displayName: $d, validations: {length: {max: 50}},
+                     permissions: {view: ["admin"], edit: ["admin"]}, multivalued: false}] end;
+  declare("grade_level"; "Niveau scolaire") | declare("bac_series"; "Série du bac")')
+if [ "$(echo "$USER_PROFILE" | jq -S .)" = "$(echo "$NEW_PROFILE" | jq -S .)" ]; then
+  log "I2  ✅ grade_level et bac_series déjà déclarés."
+else
+  api PUT "/users/profile" "$NEW_PROFILE" >/dev/null || exit 1
+  log "I2  🔧 grade_level et bac_series déclarés dans le profil utilisateur."
+fi
+
+# --- 6. État final -----------------------------------------------------------
 log "état I17 : ROLE_STUDENT dans $DEFAULT_ROLE_NAME = $(api GET "/roles-by-id/$DEFAULT_ROLE_ID/composites/realm" | jq 'any(.[]; .name == "ROLE_STUDENT")')"
 FINAL=$(api GET "/clients/$CID")
 log "état I9  : pkce=$(echo "$FINAL" | jq -r '.attributes["pkce.code.challenge.method"] // "aucun"'), directAccessGrants=$(echo "$FINAL" | jq -r '.directAccessGrantsEnabled')"

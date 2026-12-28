@@ -74,10 +74,9 @@ https://auth.{$DOMAIN} {
     }
     respond @keycloak_admin 404
 
-    # Endpoints de santé de Keycloak (/health/ready, /health/live), activés
-    # pour le healthcheck Docker : Keycloak 24 les sert sur le port 8080,
-    # donc derrière ce proxy. Le healthcheck les interroge depuis le
-    # conteneur (127.0.0.1) : aucune raison de les exposer publiquement.
+    # Endpoints de santé de Keycloak : servis sur le port de management 9000,
+    # jamais relayé ici. Règle gardée au cas où ils reviendraient sur le port
+    # 8080 (http-management-health-enabled=false).
     @keycloak_health path /health /health/*
     respond @keycloak_health 404
 

@@ -1,25 +1,21 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { toRegistrationUrl } from "./registration";
+import { assertRegistrationUrl, startRegistration } from "./registration";
 
-test("ouvre l'écran d'inscription en gardant PKCE et state", () => {
-  const url = new URL(
-    toRegistrationUrl(
-      "http://keycloak.test/realms/educi/protocol/openid-connect/auth?client_id=educi-frontend" +
-        "&redirect_uri=http%3A%2F%2Flocalhost%3A3000%2Fapi%2Fauth%2Fcallback%2Fkeycloak" +
-        "&state=abc&code_challenge=xyz&code_challenge_method=S256"
-    )
-  );
-  assert.equal(url.pathname, "/realms/educi/protocol/openid-connect/registrations");
-  assert.equal(url.searchParams.get("code_challenge"), "xyz");
-  assert.equal(url.searchParams.get("code_challenge_method"), "S256");
-  assert.equal(url.searchParams.get("state"), "abc");
-  assert.equal(
-    url.searchParams.get("redirect_uri"),
-    "http://localhost:3000/api/auth/callback/keycloak"
-  );
+const AUTH = "http://keycloak.test/realms/educi/protocol/openid-connect/auth";
+
+test("demande l'écran d'inscription à next-auth et suit son URL", async (t) => {
+  const url = `${AUTH}?client_id=educi-frontend&code_challenge_method=S256&state=abc&prompt=create`;
+  const calls: string[] = [];
+  t.mock.method(globalThis, "fetch", async (input: string) => {
+    calls.push(input);
+    return Response.json(input === "/api/auth/csrf" ? { csrfToken: "c" } : { url });
+  });
+  assert.equal(await startRegistration("/chat"), url);
+  assert.deepEqual(calls, ["/api/auth/csrf", "/api/auth/signin/keycloak?prompt=create"]);
 });
 
-test("refuse une URL qui n'est pas celle de Keycloak (page d'erreur next-auth)", () => {
-  assert.throws(() => toRegistrationUrl("http://localhost:3000/api/auth/error?error=OAuthSignin"));
+test("refuse la page d'erreur de next-auth et l'écran de connexion simple", () => {
+  assert.throws(() => assertRegistrationUrl("http://localhost:3000/api/auth/error?error=OAuthSignin"));
+  assert.throws(() => assertRegistrationUrl(`${AUTH}?client_id=educi-frontend`));
 });
