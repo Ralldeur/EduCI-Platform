@@ -72,7 +72,9 @@ services:
     restart: unless-stopped
     networks: [data]
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U educi_admin"]
+      # -d obligatoire : sans lui, pg_isready vise une base du nom de
+      # l'utilisateur, qui n'existe pas, et remplit les journaux d'erreurs.
+      test: ["CMD-SHELL", "pg_isready -U educi_admin -d educi_db"]
       interval: 10s
       timeout: 5s
       retries: 5
