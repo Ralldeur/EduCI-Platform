@@ -1,45 +1,59 @@
-import { redirect } from "next/navigation";
+"use client";
 
-// Sans indication contraire, Next.js optimise cette route en page statique
-// générée une fois au `next build` — hors de tout conteneur en marche, donc
-// avant que les variables d'environnement (injectées par docker-compose au
-// runtime, voir docker-compose.prod.yml) n'existent. Résultat observé :
-// process.env.KEYCLOAK_ISSUER etc. valent `undefined` au build, et cette
-// valeur reste figée dans le HTML statique généré, redirection cassée vers
-// ".../undefined/protocol/openid-connect/registrations?client_id=undefined...".
-// `force-dynamic` force un rendu à la demande, dans le conteneur qui tourne,
-// où ces variables sont bien présentes.
-export const dynamic = "force-dynamic";
+import { useCallback, useEffect, useRef, useState } from "react";
+import Link from "next/link";
+import Button from "@/components/ui/Button";
+import { startRegistration } from "@/lib/registration";
 
-// Ancienne version (décision du 23/08) : auto-inscription désactivée, page
-// statique "contacte ton établissement" sans aucun formulaire — obsolète
-// depuis l'activation de l'auto-inscription côté Keycloak
-// (registrationAllowed: true, voir keycloak/realm-export.json), qui
-// fonctionne déjà (vérifié manuellement : formulaire d'inscription Keycloak
-// natif, e-mail de vérification Brevo). Cette page bloquait totalement
-// l'inscription pour quiconque l'atteignait (lien direct, favori, etc.),
-// sans jamais rediriger vers le flux Keycloak réel — bug trouvé le
-// 2026-09-14 via une vidéo d'un testeur externe.
-//
-// On redirige donc directement vers l'écran d'inscription natif de
-// Keycloak plutôt que de dupliquer un formulaire dans le frontend : mêmes
-// paramètres que l'URL d'autorisation construite par next-auth/providers/
-// keycloak (voir src/lib/auth.ts), mais sur l'endpoint `/registrations` au
-// lieu de `/auth` — c'est exactement le lien "Nouvel utilisateur ?
-// Enregistrement" affiché nativement par Keycloak sur /login. Après
-// inscription + vérification d'e-mail, Keycloak referme le flux OAuth vers
-// ce même redirect_uri, identique à une connexion normale.
+// Pas de formulaire ici : on ouvre directement l'écran d'inscription natif de
+// Keycloak. Après inscription et vérification de l'e-mail, Keycloak revient
+// sur next-auth comme pour une connexion normale. Voir src/lib/registration.ts.
 export default function RegisterPage() {
-  const issuer = process.env.KEYCLOAK_ISSUER!;
-  const clientId = process.env.KEYCLOAK_CLIENT_ID!;
-  const redirectUri = `${process.env.NEXTAUTH_URL}/api/auth/callback/keycloak`;
+  const [failed, setFailed] = useState(false);
+  const started = useRef(false);
 
-  const registrationUrl =
-    `${issuer}/protocol/openid-connect/registrations` +
-    `?client_id=${encodeURIComponent(clientId)}` +
-    `&response_type=code` +
-    `&scope=openid` +
-    `&redirect_uri=${encodeURIComponent(redirectUri)}`;
+  const start = useCallback(async () => {
+    setFailed(false);
+    try {
+      window.location.assign(await startRegistration("/chat"));
+    } catch (err) {
+      console.error("[inscription] démarrage impossible :", err);
+      setFailed(true);
+    }
+  }, []);
 
-  redirect(registrationUrl);
+  useEffect(() => {
+    // Un seul démarrage : un second remplacerait les cookies PKCE/state du
+    // premier (React exécute les effets deux fois en développement).
+    if (started.current) return;
+    started.current = true;
+    void start();
+  }, [start]);
+
+  return (
+    <div className="min-h-screen flex items-center justify-center bg-[var(--color-background)] px-4">
+      <div className="w-full max-w-[380px] text-center" role="status">
+        {failed ? (
+          <>
+            <p className="text-sm text-[var(--color-muted)] leading-relaxed mb-6">
+              L&apos;inscription n&apos;a pas pu s&apos;ouvrir. Vérifie ta connexion et réessaie.
+            </p>
+            <Button onClick={() => void start()} className="w-full" size="lg">
+              Réessayer
+            </Button>
+            <p className="text-sm mt-4">
+              <Link
+                href="/login"
+                className="text-[var(--color-primary)] underline underline-offset-4"
+              >
+                Retour à la connexion
+              </Link>
+            </p>
+          </>
+        ) : (
+          <p className="text-sm text-[var(--color-muted)]">Ouverture de l&apos;inscription…</p>
+        )}
+      </div>
+    </div>
+  );
 }
