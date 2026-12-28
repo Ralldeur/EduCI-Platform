@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import { useSession } from "next-auth/react";
 import Button from "@/components/ui/Button";
 import { startRegistration } from "@/lib/registration";
 
@@ -11,6 +12,7 @@ import { startRegistration } from "@/lib/registration";
 export default function RegisterPage() {
   const [failed, setFailed] = useState(false);
   const started = useRef(false);
+  const { status } = useSession();
 
   const start = useCallback(async () => {
     setFailed(false);
@@ -23,12 +25,16 @@ export default function RegisterPage() {
   }, []);
 
   useEffect(() => {
+    // Attendre la première lecture de la session : à la première visite, elle
+    // pose elle aussi le cookie CSRF de next-auth et pourrait remplacer celui
+    // que l'on vient d'obtenir, ce qui ferait refuser le démarrage.
+    if (status === "loading") return;
     // Un seul démarrage : un second remplacerait les cookies PKCE/state du
     // premier (React exécute les effets deux fois en développement).
     if (started.current) return;
     started.current = true;
     void start();
-  }, [start]);
+  }, [start, status]);
 
   return (
     <div className="min-h-screen flex items-center justify-center bg-[var(--color-background)] px-4">
