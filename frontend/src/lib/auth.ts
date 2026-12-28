@@ -58,6 +58,30 @@ interface KeycloakTokenResponse {
   error_description?: string;
 }
 
+// Marge avant expiration à partir de laquelle l'access_token est renouvelé.
+// Plus longue que l'intervalle de relecture de la session (60 s, voir
+// components/Providers.tsx) : le renouvellement a donc lieu avant que les
+// routes API ne refusent le token (30 s avant expiration).
+const REFRESH_MARGIN_MS = 90_000;
+const EXPIRY_MARGIN_MS = 30_000;
+
+/**
+ * Rôles portés par un access_token Keycloak. La signature n'est pas
+ * revérifiée : le token vient de Keycloak par le réseau interne et n'est
+ * stocké que dans le cookie chiffré de NextAuth. Illisible => aucun rôle.
+ */
+export function rolesFromAccessToken(accessToken: string | undefined): string[] {
+  try {
+    const payload = JSON.parse(
+      Buffer.from(accessToken?.split(".")[1] ?? "", "base64url").toString("utf8")
+    );
+    const roles: unknown = payload?.realm_access?.roles;
+    return Array.isArray(roles) ? roles.filter((r) => typeof r === "string") : [];
+  } catch {
+    return [];
+  }
+}
+
 /**
  * Demande un nouvel access_token à Keycloak à partir du refresh_token,
  * quand l'access_token courant a expiré. Sans ça, l'utilisateur se
@@ -94,6 +118,9 @@ async function refreshAccessToken(token: JWT): Promise<JWT> {
       // Keycloak peut renvoyer un nouveau refresh_token (rotation) ; s'il
       // n'en renvoie pas, on garde l'ancien.
       refreshToken: refreshed.refresh_token ?? token.refreshToken,
+      // Rôles relus à chaque renouvellement : sans ça, ils restaient ceux de
+      // la connexion pendant toute la vie du cookie (I10).
+      roles: rolesFromAccessToken(refreshed.access_token),
       error: undefined,
     };
   } catch (err) {
@@ -179,9 +206,9 @@ export const authOptions: NextAuthOptions = {
         return refreshAccessToken(token);
       }
 
-      // Appels suivants : si l'access_token est encore valide (avec 30s de
+      // Appels suivants : si l'access_token est encore valide (avec une
       // marge de sécurité), on ne touche à rien.
-      if (Date.now() < (token.accessTokenExpires ?? 0) - 30_000) {
+      if (Date.now() < (token.accessTokenExpires ?? 0) - REFRESH_MARGIN_MS) {
         return token;
       }
 
@@ -242,7 +269,7 @@ export async function getAccessToken(req: NextRequest): Promise<string | undefin
     !token?.accessToken ||
     token.error ||
     (typeof token.accessTokenExpires === "number" &&
-      Date.now() >= token.accessTokenExpires - 30_000)
+      Date.now() >= token.accessTokenExpires - EXPIRY_MARGIN_MS)
   ) {
     return undefined;
   }
@@ -254,19 +281,22 @@ export async function getAccessToken(req: NextRequest): Promise<string | undefin
  * ROLE_ADMIN, pour protéger les routes API du dossier src/app/api/admin/.
  * Distingue 401 (pas connecté) de 403 (connecté mais pas admin), pour que
  * le frontend puisse rediriger vers /login ou vers /chat selon le cas.
+ *
+ * Les rôles sont lus dans l'access_token en cours de validité, pas dans la
+ * copie du cookie : un admin déchu perd l'accès au plus tard à l'expiration
+ * de ce token (accessTokenLifespan, 15 min) au lieu de 30 jours (I10).
  */
 export async function requireAdmin(
   req: NextRequest
 ): Promise<{ accessToken: string } | { error: string; status: 401 | 403 }> {
-  const token = await getToken({ req, secret: process.env.NEXTAUTH_SECRET });
-  if (!token) {
+  const accessToken = await getAccessToken(req);
+  if (!accessToken) {
     return { error: "Non authentifié", status: 401 };
   }
 
-  const roles = (token.roles as string[] | undefined) ?? [];
-  if (!roles.includes("ROLE_ADMIN")) {
+  if (!rolesFromAccessToken(accessToken).includes("ROLE_ADMIN")) {
     return { error: "Accès réservé aux administrateurs", status: 403 };
   }
 
-  return { accessToken: token.accessToken as string };
+  return { accessToken };
 }
