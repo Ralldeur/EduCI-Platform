@@ -21,7 +21,7 @@
     -v "$(pwd)/Caddyfile:/etc/caddy/Caddyfile:ro" caddy:2.8-alpine \
     caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
   # Scripts shell
-  shellcheck scripts/bootstrap-server.sh scripts/harden-ssh.sh scripts/deploy.sh scripts/backup-db.sh scripts/restore-db.sh
+  shellcheck scripts/bootstrap-server.sh scripts/harden-ssh.sh scripts/deploy.sh scripts/backup-db.sh scripts/restore-db.sh scripts/postgres-init.sh
   ```
 
 ---
@@ -268,15 +268,18 @@ header {
 
 ---
 
-## 11. Durcir SSH (optionnel, recommandé)
+## 11. Durcir SSH (fortement recommandé, faisable dès la fin de l'étape 4)
 
 Sur le serveur :
 ```bash
 sudo bash scripts/harden-ssh.sh
 ```
 - [ ] Connexion par clé testée et fonctionnelle AVANT
-- [ ] `PasswordAuthentication no` appliqué
-- [ ] Nouvelle session SSH par clé OK
+- [ ] Garder la session ouverte, refaire le test demandé depuis un autre terminal, puis répondre `y`
+      (sans réponse en 5 minutes, le script remet la configuration d'avant)
+- [ ] `sudo sshd -T | grep -E '^(passwordauthentication|permitrootlogin)'` → `no` et `without-password`
+- [ ] Depuis ton ordinateur, le mot de passe est refusé :
+      `ssh -o PubkeyAuthentication=no root@IP_PUBLIQUE_SERVEUR` → `Permission denied`
 
 ---
 
