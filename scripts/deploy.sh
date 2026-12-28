@@ -94,6 +94,14 @@ else
     echo "   ✅ Déjà à jour (commit $LOCAL)"
 fi
 
+# --- Sauvegarde avant mise à jour ---
+# Un échec arrête le déploiement (set -e). Rien à sauvegarder au premier.
+if [[ "$(docker inspect --format='{{.State.Status}}' educi-postgres 2>/dev/null || true)" == "running" ]]; then
+    echo ""
+    echo "💾 Sauvegarde de la base avant mise à jour..."
+    bash scripts/backup-db.sh
+fi
+
 # --- 4. Build & Up ---
 echo ""
 echo "🔨 4/6 Build et démarrage des services..."
