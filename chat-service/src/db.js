@@ -5,11 +5,11 @@ const { Pool } = pg;
 export const pool = new Pool({
   connectionString:
     process.env.DATABASE_URL ||
-    "postgresql://educi_admin:educi_admin_pwd@postgres:5432/educi_db",
+    "postgresql://educi_app:educi_app_pwd@postgres:5432/educi_db",
 });
 
 // Tables préfixées `chat_` — même convention que `auth_user_profiles` dans
-// auth-service (une seule base Postgres partagée pour l'instant, cf. plan).
+// auth-service, qui partage educi_db. Keycloak a sa propre base.
 export async function initSchema() {
   await pool.query(`
     CREATE TABLE IF NOT EXISTS chat_conversations (

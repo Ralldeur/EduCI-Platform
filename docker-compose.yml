@@ -22,7 +22,7 @@
 ##        └──────┬─────────────┬──────────────┬─────────────────────────────┘
 ##               ▼             ▼              ▼
 ##   ┌──────────────────────────── DATA & LLM ──────────────────────────────┐
-##   │  postgres :5432 (base unique partagée)   qdrant :6333                │
+##   │  postgres :5432 (keycloak_db + educi_db) qdrant :6333                │
 ##   │  ollama :11434 (ollama-init = pull auto du modèle)                    │
 ##   │  keycloak :8080 (identité)      bootstrap = ingestion RAG (one-shot) │
 ##   └────────────────────────────────────────────────────────────────────────┘
@@ -55,6 +55,8 @@ services:
     image: postgres:16-alpine
     container_name: educi-postgres
     environment:
+      # Super-utilisateur : réservé à postgres-init et aux sauvegardes. Les
+      # services utilisent des comptes limités (voir postgres-init).
       POSTGRES_USER: educi_admin
       # Valeur par défaut conservée pour ne pas casser le volume pg_data déjà
       # initialisé avec ce mot de passe en local — mais cette valeur a été
@@ -74,10 +76,33 @@ services:
     healthcheck:
       # -d obligatoire : sans lui, pg_isready vise une base du nom de
       # l'utilisateur, qui n'existe pas, et remplit les journaux d'erreurs.
-      test: ["CMD-SHELL", "pg_isready -U educi_admin -d educi_db"]
+      # -h : à la création du volume, un serveur provisoire répond déjà sur
+      # le socket local, avant d'accepter les autres conteneurs.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U educi_admin -d educi_db"]
       interval: 10s
       timeout: 5s
       retries: 5
+
+  # Crée keycloak_db, educi_db et leurs comptes limités (I15), puis s'arrête.
+  # Les mots de passe par défaut sont ceux du dev, publics : obligatoires en
+  # prod (docker-compose.prod.yml). Lettres et chiffres seulement :
+  # APP_DB_PASSWORD est placé dans une URL.
+  postgres-init:
+    image: postgres:16-alpine
+    container_name: educi-postgres-init
+    entrypoint: ["sh", "/scripts/postgres-init.sh"]
+    environment:
+      PGHOST: postgres
+      PGUSER: educi_admin
+      PGPASSWORD: ${POSTGRES_PASSWORD:-educi_admin_pwd}
+      KEYCLOAK_DB_PASSWORD: ${KEYCLOAK_DB_PASSWORD:-keycloak_user_pwd}
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD:-educi_app_pwd}
+    volumes:
+      - ./scripts/postgres-init.sh:/scripts/postgres-init.sh:ro
+    depends_on:
+      postgres: { condition: service_healthy }
+    restart: "no"
+    networks: [data]
 
   # Aucune authentification configurée (QDRANT__SERVICE__API_KEY absent) :
   # acceptable uniquement parce qu'aucun port n'est publié et que seul le
@@ -162,9 +187,9 @@ services:
       # passe depuis la console admin (ou re-créer le volume).
       KC_BOOTSTRAP_ADMIN_USERNAME: ${KEYCLOAK_ADMIN:-admin}
       KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:-admin}
-      KC_DB_URL: jdbc:postgresql://postgres:5432/educi_db
-      KC_DB_USERNAME: educi_admin
-      KC_DB_PASSWORD: ${POSTGRES_PASSWORD:-educi_admin_pwd}
+      KC_DB_URL: jdbc:postgresql://postgres:5432/keycloak_db
+      KC_DB_USERNAME: keycloak_user
+      KC_DB_PASSWORD: ${KEYCLOAK_DB_PASSWORD:-keycloak_user_pwd}
       # URL complète : fixe l'"iss" des tokens, y compris pour les appels
       # internes par http://keycloak:8080.
       KC_HOSTNAME: "http://keycloak.local:8080"
@@ -200,7 +225,7 @@ services:
       - ./keycloak/realm-export.json:/opt/keycloak/data/import/realm-export.json:ro
       - ./keycloak/vault:/opt/keycloak/vault:ro
     depends_on:
-      postgres: { condition: service_healthy }
+      postgres-init: { condition: service_completed_successfully }
     restart: unless-stopped
     networks: [edge, data]
 
@@ -244,11 +269,11 @@ services:
     container_name: educi-auth-service
     environment:
       INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:-}
-      DATABASE_URL: postgresql://educi_admin:${POSTGRES_PASSWORD:-educi_admin_pwd}@postgres:5432/educi_db
+      DATABASE_URL: postgresql://educi_app:${APP_DB_PASSWORD:-educi_app_pwd}@postgres:5432/educi_db
       KEYCLOAK_ISSUER: http://keycloak.local:8080/realms/educi
       KEYCLOAK_JWKS: http://keycloak:8080/realms/educi/protocol/openid-connect/certs
     depends_on:
-      postgres: { condition: service_healthy }
+      postgres-init: { condition: service_completed_successfully }
       keycloak: { condition: service_healthy }
     restart: unless-stopped
     networks: [app, data]
@@ -258,7 +283,7 @@ services:
     container_name: educi-chat-service
     environment:
       INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:-}
-      DATABASE_URL: postgresql://educi_admin:${POSTGRES_PASSWORD:-educi_admin_pwd}@postgres:5432/educi_db
+      DATABASE_URL: postgresql://educi_app:${APP_DB_PASSWORD:-educi_app_pwd}@postgres:5432/educi_db
       GROQ_API_KEY: ${GROQ_API_KEY:-}
       # Plafond TPM (tokens/minute) que groqClient.js utilise pour calculer
       # max_tokens avant chaque appel — voir computeMaxTokens(). Compte passé
@@ -277,7 +302,7 @@ services:
       KEYCLOAK_ISSUER: http://keycloak.local:8080/realms/educi
       KEYCLOAK_JWKS: http://keycloak:8080/realms/educi/protocol/openid-connect/certs
     depends_on:
-      postgres: { condition: service_healthy }
+      postgres-init: { condition: service_completed_successfully }
       ollama-init: { condition: service_completed_successfully }
     restart: unless-stopped
     networks: [app, data]

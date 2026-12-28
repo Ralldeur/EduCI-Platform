@@ -5,12 +5,11 @@ const { Pool } = pg;
 export const pool = new Pool({
   connectionString:
     process.env.DATABASE_URL ||
-    "postgresql://educi_admin:educi_admin_pwd@postgres:5432/educi_db",
+    "postgresql://educi_app:educi_app_pwd@postgres:5432/educi_db",
 });
 
-// Table préfixée `auth_` pour rester lisible dans la base Postgres
-// partagée (décision : une seule base pour tous les services pour
-// l'instant, cf. plan §Phase 0).
+// Table préfixée `auth_` : educi_db est partagée avec chat-service.
+// Keycloak a sa propre base (keycloak_db).
 export async function initSchema() {
   await pool.query(`
     CREATE TABLE IF NOT EXISTS auth_user_profiles (

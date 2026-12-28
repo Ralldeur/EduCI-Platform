@@ -79,9 +79,9 @@ services:
       # Compte admin du realm "master" : obligatoire en prod (le défaut "admin"
       # de docker-compose.yml est trivial et public).
       KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:?KEYCLOAK_ADMIN_PASSWORD est requis en production}
-      # Mot de passe Postgres : obligatoire en prod (le défaut de
+      # Mot de passe de keycloak_user : obligatoire en prod (le défaut de
       # docker-compose.yml est un mot de passe de dev, public).
-      KC_DB_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD est requis en production}
+      KC_DB_PASSWORD: ${KEYCLOAK_DB_PASSWORD:?KEYCLOAK_DB_PASSWORD est requis en production}
     # RETIRER le port 8080 publié publiquement (Compose v2.20+ : !reset remplace la liste)
     ports: !reset []
     # NOTE : le port 8080 reste accessible DANS le réseau docker (keycloak:8080)
@@ -111,7 +111,7 @@ services:
     ports: !reset []
     environment:
       INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:?INTERNAL_SERVICE_TOKEN est requis en production}
-      DATABASE_URL: postgresql://educi_admin:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD est requis en production}@postgres:5432/educi_db
+      DATABASE_URL: postgresql://educi_app:${APP_DB_PASSWORD:?APP_DB_PASSWORD est requis en production}@postgres:5432/educi_db
       KEYCLOAK_ISSUER: https://auth.${DOMAIN}/realms/educi
       KEYCLOAK_JWKS: http://keycloak:8080/realms/educi/protocol/openid-connect/certs
 
@@ -120,7 +120,7 @@ services:
     ports: !reset []
     environment:
       INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:?INTERNAL_SERVICE_TOKEN est requis en production}
-      DATABASE_URL: postgresql://educi_admin:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD est requis en production}@postgres:5432/educi_db
+      DATABASE_URL: postgresql://educi_app:${APP_DB_PASSWORD:?APP_DB_PASSWORD est requis en production}@postgres:5432/educi_db
       KEYCLOAK_ISSUER: https://auth.${DOMAIN}/realms/educi
       KEYCLOAK_JWKS: http://keycloak:8080/realms/educi/protocol/openid-connect/certs
 
@@ -139,6 +139,12 @@ services:
     # démarrer sans POSTGRES_PASSWORD (le défaut du dev est public).
     environment:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD est requis en production}
+
+  postgres-init:
+    environment:
+      PGPASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD est requis en production}
+      KEYCLOAK_DB_PASSWORD: ${KEYCLOAK_DB_PASSWORD:?KEYCLOAK_DB_PASSWORD est requis en production}
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD:?APP_DB_PASSWORD est requis en production}
 
   qdrant:
     ports: !reset []

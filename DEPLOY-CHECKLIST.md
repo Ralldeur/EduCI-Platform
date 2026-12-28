@@ -228,13 +228,13 @@ Dans Keycloak (realm `educi`) :
 
 ## 9 bis. Sauvegardes de la base
 
-> `scripts/backup-db.sh` sauvegarde les comptes, le realm Keycloak et les conversations
-> dans `/opt/educi-backups` (14 jours conservés). `scripts/deploy.sh` le lance aussi avant
+> `scripts/backup-db.sh` crée deux fichiers dans `/opt/educi-backups` (14 jours conservés) :
+> `keycloak_db_…` (comptes, realm) et `educi_db_…` (conversations). `scripts/deploy.sh` le lance aussi avant
 > chaque mise à jour. L'index des cours (Qdrant) n'est pas inclus : garder les fichiers des
 > cours pour pouvoir les recharger via `/admin/lessons`.
 
 - [ ] Première sauvegarde : `sudo bash /opt/educi/scripts/backup-db.sh`
-- [ ] Essai de restauration, sans rien changer à la base :
+- [ ] Essai de restauration de chacun des deux fichiers, sans rien changer aux bases :
       `sudo bash /opt/educi/scripts/restore-db.sh --verifier /opt/educi-backups/<fichier>.dump`
 - [ ] Sauvegarde automatique chaque nuit à 3 h :
   ```bash
@@ -246,7 +246,7 @@ Dans Keycloak (realm `educi`) :
       exemple depuis ta machine : `scp root@IP_PUBLIQUE_SERVEUR:/opt/educi-backups/<fichier>.dump .`
       Ces fichiers contiennent des données personnelles d'élèves : stockage chiffré, jamais dans git
 - [ ] En cas de sinistre : `sudo bash /opt/educi/scripts/restore-db.sh /opt/educi-backups/<fichier>.dump`
-      (demande confirmation et conserve l'ancienne base)
+      pour chacun des deux fichiers de la même date (demande confirmation et conserve l'ancienne base)
 
 ---
 

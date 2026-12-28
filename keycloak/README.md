@@ -1,5 +1,20 @@
 # Keycloak — realm `educi`
 
+## Séparer une ancienne base
+
+Keycloak a sa propre base, `keycloak_db`. Avant cela, ses tables étaient dans
+`educi_db` ; `postgres-init` refuse alors de démarrer. À faire une seule fois
+(en production, ajouter les deux fichiers `-f` habituels aux commandes compose) :
+
+1. `docker compose stop frontend gateway auth-service chat-service keycloak`
+2. `bash scripts/backup-db.sh`
+3. `bash scripts/restore-db.sh <le fichier educi_db_… créé>` : il est réparti
+   entre les deux bases, l'ancienne est conservée sous un autre nom.
+4. `docker compose up -d`
+
+Une fois l'application vérifiée, supprimer l'ancienne base avec la commande
+affichée à l'étape 3 : elle contient encore les comptes.
+
 ## Monter de version
 
 Version épinglée par digest dans `Dockerfile` (26.8.4). La base est migrée au

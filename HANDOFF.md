@@ -187,6 +187,7 @@ docker compose -f docker-compose.yml -f docker-compose.prod.yml ps  # prod
 | Secret | Local (dev) | Production |
 |---|---|---|
 | `POSTGRES_PASSWORD` | `.env` (racine du dépôt) — absent = valeur par défaut faible `educi_admin_pwd` (acceptable en local uniquement) | `/opt/educi/.env` sur le serveur |
+| `KEYCLOAK_DB_PASSWORD` / `APP_DB_PASSWORD` (comptes Postgres limités de Keycloak et de l'application) | `.env` (racine) — absents = valeurs de dev publiques | `/opt/educi/.env` (obligatoires) |
 | `KEYCLOAK_ADMIN` / `KEYCLOAK_ADMIN_PASSWORD` | `.env` (racine) — absent = `admin`/`admin` par défaut | `/opt/educi/.env` |
 | `GROQ_API_KEY` | `.env` (racine) et `frontend/.env` n'en a pas besoin | `/opt/educi/.env` (même clé Groq réutilisée dev+prod) |
 | `NEXTAUTH_SECRET` | `.env` (racine) ET `frontend/.env` (valeurs différentes possibles) | `/opt/educi/.env` |
