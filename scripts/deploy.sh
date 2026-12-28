@@ -2,17 +2,17 @@
 # ============================================================================
 # deploy.sh — Déploiement / mise à jour de la stack EduCI en production
 # Usage : bash scripts/deploy.sh [DOMAIN]
-#   DOMAIN par défaut : educi-platform.com (peut être surchargé)
+#   DOMAIN : argument, sinon variable d'environnement, sinon DOMAIN du .env
+#   (même priorité que docker compose). Aucun domaine par défaut.
 # ============================================================================
 
 set -euo pipefail
 
 # --- Configuration ---
-DOMAIN="${1:-educi-platform.com}"
 COMPOSE_FILES="-f docker-compose.yml -f docker-compose.prod.yml"
 PROJECT_DIR="/opt/educi"
 
-echo "🚀 Déploiement EduCI — domaine : $DOMAIN"
+echo "🚀 Déploiement EduCI"
 echo "📁 Répertoire : $PROJECT_DIR"
 
 cd "$PROJECT_DIR" || {
@@ -31,6 +31,25 @@ if [[ ! -f .env ]]; then
     exit 1
 fi
 echo "   ✅ .env présent"
+
+# Domaine : lu sans exécuter le .env (il contient des secrets et des
+# caractères que le shell interpréterait).
+ENV_DOMAIN=$(sed -nE 's/^[[:space:]]*DOMAIN[[:space:]]*=[[:space:]]*//p' .env | tail -n1 \
+    | tr -d '\r' | sed -E 's/[[:space:]]+#.*$//; s/[[:space:]]+$//; s/^"(.*)"$/\1/; s/^'"'"'(.*)'"'"'$/\1/')
+DOMAIN="${1:-${DOMAIN:-$ENV_DOMAIN}}"
+if [[ -z "$DOMAIN" ]]; then
+    echo "❌ DOMAIN absent : le définir dans .env ou le passer en argument" >&2
+    exit 1
+fi
+if [[ ! "$DOMAIN" =~ ^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$ ]]; then
+    echo "❌ DOMAIN invalide : « $DOMAIN » (attendu : nom seul, sans https:// ni /)" >&2
+    exit 1
+fi
+if [[ "$DOMAIN" != "$ENV_DOMAIN" ]]; then
+    echo "   ⚠️  Domaine différent de celui du .env (« $ENV_DOMAIN ») : un docker compose"
+    echo "      lancé à la main utiliserait celui du .env"
+fi
+echo "   ✅ Domaine : $DOMAIN"
 
 # Vault Keycloak présent ?
 VAULT_DIR="keycloak/vault"
